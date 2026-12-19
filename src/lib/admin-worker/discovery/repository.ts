@@ -5,7 +5,6 @@ import { workerMailRpc } from '../mail-list-rpc'
 import { MAIL_UUID } from '../mail-list-types'
 import { getProviderHistory, WorkerMailInfrastructureError } from './provider-history'
 import { canonicalExternalUrl, durableExternalName, durableExternalSummary } from './sanitize'
-import { sourceTrustRank } from './research'
 import type { BudgetClaimResult, CandidateOutcome, ContactResearchResult, DurableCandidate, ProvenanceFact, RawCandidate, WorkerQualification, WorkerTraction } from './types'
 
 type DbError = { message?: string; code?: string } | null
@@ -34,8 +33,6 @@ function candidateRow(value: unknown): DurableCandidate {
     discoveryBatchId: item.discovery_batch_id,
     ordinal: item.ordinal as number,
     sourceType: item.source_type as DurableCandidate['sourceType'],
-    sourceId: item.source_id as DurableCandidate['sourceId'] ?? undefined,
-    sourceRecordId: typeof item.source_record_id === 'string' ? item.source_record_id : undefined,
     sourceUrl: item.source_url,
     discoveredName: item.discovered_name,
     discoveredDomain: typeof item.discovered_domain === 'string' ? item.discovered_domain : undefined,
@@ -63,8 +60,6 @@ function candidateRow(value: unknown): DurableCandidate {
 
 /** Bounded database recovery also verifies the required migration before any source or Groq work. */
 export async function recoverPendingEmails(runId: string): Promise<void> {
-  const schema = await createServiceClient().rpc('mahshar_worker_discovery_ready')
-  if (schema.error || schema.data !== true) throw new WorkerMailInfrastructureError('worker_discovery_schema_unavailable')
   const result = await workerMailRpc('mahshar_worker_mail_recover', { p_run_id: runId, p_limit: 25 })
   const value = result.data
   const cursor = (input: unknown) => input === null || (typeof input === 'string' && MAIL_UUID.test(input))
@@ -78,22 +73,6 @@ export async function recoverPendingEmails(runId: string): Promise<void> {
     })
     if (saved.error || typeof saved.data !== 'boolean') throw new WorkerMailInfrastructureError('worker_mail_checkpoint_unavailable')
   }
-}
-
-/** Unfinished observations retain their original IDs, payloads and existing completion leases. */
-export async function claimPendingSourceCandidates(runId: string): Promise<DurableCandidate[]> {
-  const result = await createServiceClient().rpc('mahshar_worker_claim_pending_sources', { p_run_id: runId }) as DbResult
-  if (result.error || !Array.isArray(result.data) || result.data.length > 5) {
-    throw new WorkerMailInfrastructureError('worker_pending_source_claim_unavailable')
-  }
-  try {
-    const candidates = result.data.map(candidateRow)
-    if (new Set(candidates.map(candidate => candidate.id)).size !== candidates.length
-      || candidates.some(candidate => candidate.status !== 'pending' || !candidate.sourceId || !candidate.processingLeaseId)) {
-      throw new Error('worker_pending_source_claim_invalid')
-    }
-    return candidates
-  } catch { throw new WorkerMailInfrastructureError('worker_pending_source_claim_invalid') }
 }
 
 export async function claimMailRecoveryCandidates(runId: string, kind: 'legacy' | 'contact'): Promise<DurableCandidate[]> {
@@ -237,7 +216,6 @@ export async function getDiscoveryCandidates(batchId: string, start: number, end
 
 export function discoveryCandidateRecord(batchId: string, ordinal: number, candidate: RawCandidate | null, reasonCode?: string): {
     discovery_batch_id: string; ordinal: number; source_type: 'api_directory'; source_url: string;
-    source_id?: RawCandidate['sourceId']; source_record_id?: string;
     discovered_name: string; discovered_domain: string | null; discovered_product: string | null;
     discovered_contract_url: string | null;
     discovered_docs_url: string | null; discovered_pricing_url: string | null;
@@ -252,7 +230,6 @@ export function discoveryCandidateRecord(batchId: string, ordinal: number, candi
     if (!providerName || !productName) return discoveryCandidateRecord(batchId, ordinal, null, 'external_name_invalid')
     return {
     discovery_batch_id: batchId, ordinal, source_type: candidate.sourceType,
-    ...(candidate.sourceId ? { source_id: candidate.sourceId, source_record_id: candidate.sourceRecordId } : {}),
     source_url: canonicalExternalUrl(candidate.sourceUrl) ?? 'https://api.apis.guru/v2/providers.json', discovered_name: providerName,
     discovered_domain: candidate.discoveredDomain?.slice(0, 253) ?? null,
     discovered_product: productName,
@@ -390,7 +367,7 @@ export async function resolveDiscoveryLead(input: {
 }
 
 export async function claimDeferredCandidates(runId: string, batchId: string, limit = 5): Promise<DurableCandidate[]> {
-  const claimed = await createServiceClient().rpc('mahshar_worker_lease_deferred_candidates', {
+  const claimed = await createServiceClient().rpc('mahshar_worker_claim_deferred_candidates', {
     p_run_id: runId, p_claim_key: `deferred:${runId}`, p_limit: limit,
   }) as DbResult
   if (claimed.error) fail('worker_deferred_claim', claimed.error)
@@ -410,15 +387,6 @@ export async function claimDeferredCandidates(runId: string, batchId: string, li
     candidate.processingLeaseId = leases.get(candidate.id) ?? null
     return candidate
   }) : []
-}
-
-export async function beginDeferredCandidate(runId: string, candidate: DurableCandidate, deadlineMs: number): Promise<boolean> {
-  const result = await createServiceClient().rpc('mahshar_worker_begin_deferred_candidate', {
-    p_run_id: runId, p_candidate_id: candidate.id, p_lease_id: candidate.processingLeaseId,
-    p_deadline_at: new Date(deadlineMs).toISOString(),
-  }) as DbResult
-  if (result.error || typeof result.data !== 'boolean') fail('worker_deferred_begin', result.error)
-  return result.data as boolean
 }
 
 export async function getReusableProvenance(leadId: string, maxAgeMs = 30 * 24 * 60 * 60 * 1000): Promise<ProvenanceFact[]> {
@@ -457,17 +425,7 @@ export function provenanceRecords(leadId: string, facts: ProvenanceFact[]): Arra
   lead_id: string; source_type: ProvenanceFact['sourceType']; source_role: ProvenanceFact['sourceRole'];
   url: string; title: string | null; factual_summary: string | null; checked_at: string; naming_evidence?: import('../invitation-names').OfficialNameProof[]
 }> {
-  const rank = (fact: ProvenanceFact) => fact.sourceType !== 'website' ? 6
-    : fact.sourceRole === 'official_docs' ? 0 : sourceTrustRank(fact)
-  const unique = new Map<string, ProvenanceFact>()
-  for (const fact of facts) {
-    const url = canonicalExternalUrl(fact.url)
-    if (!url) continue
-    const previous = unique.get(url)
-    if (!previous || rank(fact) < rank(previous)
-      || (rank(fact) === rank(previous) && Date.parse(fact.checkedAt) > Date.parse(previous.checkedAt))) unique.set(url, { ...fact, url })
-  }
-  return [...unique.values()].sort((a, b) => rank(a) - rank(b)).slice(0, 5).map(fact => ({
+  return facts.slice(0, 5).map(fact => ({
     ...(fact.namingEvidence ? { naming_evidence: fact.namingEvidence.slice(0, 8) } : {}),
     lead_id: leadId, source_type: fact.sourceType, source_role: fact.sourceRole,
     url: canonicalExternalUrl(fact.url), title: durableExternalSummary(fact.title, 256) ?? null,

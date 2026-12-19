@@ -44,12 +44,12 @@ function NavIcon({ name }: { name: IconName }) {
 
 export function OperationsShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
-  const freeApiPage = pathname.startsWith('/admin/free-api-worker')
   const workerPage = pathname.startsWith('/admin/worker')
+  const freeApiPage = pathname.startsWith('/admin/free-api-worker')
   const outreachPage = pathname.startsWith('/admin/outreach')
   const pendingEmailsPage = pathname.startsWith('/admin/operations/pending-emails')
   const maintenancePage = pathname.startsWith('/admin/maintenance')
-  const automationPage = freeApiPage || workerPage || outreachPage || pendingEmailsPage
+  const automationPage = workerPage || freeApiPage || outreachPage || pendingEmailsPage
   const adminOnlyPage = automationPage || maintenancePage
   const request = useAdminRequest()
   const [collapsed, setCollapsed] = useState(false)
@@ -131,7 +131,7 @@ export function OperationsShell({ children }: { children: React.ReactNode }) {
           </Link>
         </nav>
         <div className={styles.sidebarFooter}>
-          <span className={styles.readOnlyDot}/><div><strong>{pendingEmailsPage ? 'Admin-only actions' : workerPage ? 'Bounded control' : outreachPage ? 'Manual approval' : 'Read-only'}</strong><small>{pendingEmailsPage ? 'External sending only' : workerPage ? 'One batch at a time' : outreachPage ? 'No automatic sending' : maintenancePage ? 'Manual checks only' : 'No control-plane actions'}</small></div>
+          <span className={styles.readOnlyDot}/><div><strong>{freeApiPage ? 'Admin-only actions' : pendingEmailsPage ? 'Admin-only actions' : workerPage ? 'Bounded control' : outreachPage ? 'Manual approval' : 'Read-only'}</strong><small>{freeApiPage ? 'Discovery and selected batches' : pendingEmailsPage ? 'External sending only' : workerPage ? 'One batch at a time' : outreachPage ? 'No automatic sending' : maintenancePage ? 'Manual checks only' : 'No control-plane actions'}</small></div>
         </div>
       </aside>
       <div className={styles.workspace}>

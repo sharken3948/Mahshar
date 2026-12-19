@@ -28,7 +28,7 @@ test('initial and scheduled seller calls load without a snapshot gate or duplica
   for (const effect of state.effects.splice(0)) effect()
   await settle()
   const callRequests = () => state.requests.filter(url => url.startsWith('/api/seller/calls?')).length
-  assert.equal(callRequests(), 1, 'initial authenticated loading must fetch seller calls')
+  assert.equal(callRequests(), 0, 'targeted seller calls wait for the displayed API IDs')
 
   // Finish the private snapshot before the listing summary: neither response may hide the other.
   const early = state.deferredResponses.filter(item => !item.url.includes('/api/seller/statistics/'))
@@ -38,6 +38,7 @@ test('initial and scheduled seller calls load without a snapshot gate or duplica
   await settle()
   completeDeferredWallet(wallet)
   await settle()
+  assert.equal(callRequests(), 1, 'seller calls load after the displayed API IDs are known')
   let workspace = renderWorkspace()
   assert.deepEqual(workspace.sellCallGroups, groups)
   assert.equal(workspace.myApis[0].id, 'public', 'late listings must still render')
@@ -55,9 +56,10 @@ test('initial and scheduled seller calls load without a snapshot gate or duplica
   const refreshA = workspace.fetchLiveData()
   const refreshB = workspace.fetchLiveData()
   await settle()
-  assert.equal(callRequests(), 2, 'overlapping refreshes share one seller calls request')
+  assert.equal(callRequests(), 1, 'overlapping refreshes wait on one targeted statistics request')
   completeDeferredWallet(wallet)
   await Promise.all([refreshA, refreshB])
+  assert.equal(callRequests(), 2, 'overlapping refreshes share one seller calls request')
 
   // A new failed call must update the displayed rate independently of paid-call totals.
   state.walletFixtures[wallet].sellCallGroups = [groups[0], { ...groups[1], count: 3, successRate: 67 }]

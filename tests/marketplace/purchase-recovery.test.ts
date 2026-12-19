@@ -123,6 +123,7 @@ test('a separate restarted process recovers from persisted fixture rows and the 
     cwd: process.cwd(), encoding: 'utf8', timeout: 120_000,
     env: { ...process.env, RECOVERY_FIXTURE_TABLES: JSON.stringify(state.tables), RECOVERY_FIXTURE_URL: url, RECOVERY_FIXTURE_CAPABILITY: capability },
   })
+  assert.ifError(child.error)
   assert.equal(child.status, 0, child.stderr)
   assert.deepEqual(JSON.parse(child.stdout.trim()), { status: 200, body: { response_body: retained, purchase_access_token: capability }, upstream: 0, settled: 0 })
 })

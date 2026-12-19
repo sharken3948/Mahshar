@@ -12,6 +12,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 MIGRATION = ROOT / 'supabase/migrations/20261017000100_admin_worker_mail_registry.sql'
+IMMEDIATE_CONTINUATION = ROOT / 'supabase/migrations/20261019000100_admin_worker_immediate_continuation.sql'
 configured = os.environ.get('MAHSHAR_PG_BIN')
 BIN = pathlib.Path(configured) if configured else (
     pathlib.Path(shutil.which('initdb')).resolve().parent if shutil.which('initdb') else
@@ -55,7 +56,7 @@ with tempfile.TemporaryDirectory(prefix='mahshar-mail-test-') as directory:
         sql('CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role BYPASSRLS;')
         migrations = sorted((ROOT / 'supabase/migrations').glob('*.sql'), key=lambda p: p.name.split('_')[0])
         for migration in migrations:
-            if migration.name < MIGRATION.name:
+            if migration not in (MIGRATION, IMMEDIATE_CONTINUATION):
                 sql('BEGIN;\n' + migration.read_text() + '\nCOMMIT;')
         if '--historical-snapshot' in sys.argv:
             # Optional audit mode: replay an explicitly supplied read-only metadata
@@ -165,12 +166,8 @@ with tempfile.TemporaryDirectory(prefix='mahshar-mail-test-') as directory:
             if signature not in changed:
                 actual = sql(f"SELECT pg_get_functiondef('{signature}'::regprocedure);")
                 assert actual == definition.strip(), signature
-        print('PASS: all 45 migrations, rollback and original data/function preservation', flush=True)
-        # Later migrations depend on the registry schema; run eligibility checks
-        # against the fully upgraded schema in chronological order.
-        for migration in migrations:
-            if migration.name > MIGRATION.name:
-                sql('BEGIN;\n' + migration.read_text() + '\nCOMMIT;')
+        print('PASS: versioned migrations, rollback and original data/function preservation', flush=True)
+        sql('BEGIN;\n' + IMMEDIATE_CONTINUATION.read_text() + '\nCOMMIT;')
 
         for role in ['anon', 'authenticated', 'service_role']:
             for privilege in ['INSERT','UPDATE','DELETE','TRUNCATE','TRIGGER','REFERENCES']:

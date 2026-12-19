@@ -1,5 +1,4 @@
 /** Offline inventory → existing Worker store. No discovery, API tests or publication. */
-import { isDeepStrictEqual } from 'node:util'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -35,7 +34,10 @@ export async function loadInventory(directory = 'isolated-validation/free-api-wo
 export async function importInventory(store: DatabaseStore, directory?: string) {
   const { rows, inventory } = await loadInventory(directory)
   // Atomic batches are idempotent: interrupted imports can be rerun without overwriting evidence.
-  for (let offset = 0; offset < rows.length; offset += 50) await store.importInventory(rows.slice(offset, offset + 50), inventory)
+  // The disposable validator imports the complete immutable manifest before
+  // discovery. Larger bounded RPC payloads avoid dozens of subprocess/database
+  // round trips without changing the stored rows or production admission path.
+  for (let offset = 0; offset < rows.length; offset += 500) await store.importInventory(rows.slice(offset, offset + 500), inventory)
   const stored = await store.candidates()
   const ids = new Set(rows.map(row => row.lead.id))
   if (stored.filter(row => ids.has(row.lead.id)).length !== rows.length) throw new Error('Incomplete inventory import')
@@ -50,40 +52,4 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   }
   const db = createClient(url.href, key, { auth: { persistSession: false, autoRefreshToken: false } })
   console.log(JSON.stringify(await importInventory(new DatabaseStore(db)), null, 2))
-}
-
-/** Final evaluated snapshot: retain excluded identities so Start never rediscovers them. */
-export async function loadReleaseInventory(base: string) {
-  const phase1 = await loadInventory(resolve(base, 'inventory-completion'))
-  const evaluationText = await readFile(resolve(base, 'discovery-phase2/evaluation.json'), 'utf8')
-  const readyText = await readFile(resolve(base, 'discovery-phase2/listed-candidates.json'), 'utf8')
-  const saved = JSON.parse(evaluationText).rows as Candidate[]
-  const ready = JSON.parse(readyText) as Candidate[]
-  const expected = '7bfb9fd243e50fff62145d496aac5c10dc73648e04a8166f998a39e06853dca2'
-  const ids = (rows: Candidate[]) => rows.map(row => row.lead.id).sort()
-  if (saved.length !== 3925 || ready.length !== 672 || digest(readyText) !== expected
-    || new Set(ids(saved)).size !== saved.length || JSON.stringify(ids(usableCandidates(saved))) !== JSON.stringify(ids(ready))) {
-    throw new Error('Release inventory or Ready manifest mismatch')
-  }
-  const historical = new Map(phase1.rows.map(row => [row.lead.id, row.savedInventory]))
-  const rows = saved.map(row => ({ ...row, savedInventory: historical.get(row.lead.id) ?? { checkpoint: row } }))
-  return { rows, ready, inventory: { sourceCount: 3633, canonicalCount: saved.length, readyCount: ready.length,
-    sha256: digest(evaluationText + readyText) } }
-}
-
-export async function importReleaseInventory(store: DatabaseStore, base: string) {
-  const { rows, ready, inventory } = await loadReleaseInventory(base)
-  if ((await store.state()).status !== 'stopped') throw new Error('Worker must remain stopped during release import')
-  for (let offset = 0; offset < rows.length; offset += 50) await store.importInventory(rows.slice(offset, offset + 50), inventory)
-  const stored = await store.candidates(), byId = new Map(stored.map(row => [row.lead.id, row]))
-  const conflicts = rows.flatMap(row => {
-    const found = byId.get(row.lead.id)
-    return !found || !isDeepStrictEqual(found.lead, row.lead) || !isDeepStrictEqual(found.result, row.result)
-      || found.removedAt || found.publishedAt ? [row.lead.id] : []
-  })
-  const actual = usableCandidates(stored).map(row => row.lead.id).sort()
-  const expected = ready.map(row => row.lead.id).sort()
-  if (JSON.stringify(actual) !== JSON.stringify(expected)) throw new Error('Ready count/identity conflict; no existing records were overwritten')
-  if ((await store.state()).status !== 'stopped') throw new Error('Unexpected Worker state after import')
-  return { inventory: rows.length, ready: actual.length, conflicts }
 }

@@ -31,8 +31,8 @@ CONTACT_COVERAGE = ROOT / 'supabase/migrations/20261015000100_admin_worker_conta
 NAME_INTEGRITY = ROOT / 'supabase/migrations/20261015000400_admin_invitation_name_integrity.sql'
 BREVO_DELIVERY = ROOT / 'supabase/migrations/20261015000600_admin_acquisition_brevo_delivery.sql'
 MAIL_REGISTRY = ROOT / 'supabase/migrations/20261017000100_admin_worker_mail_registry.sql'
-MULTI_SOURCE = ROOT / 'supabase/migrations/20261018000100_admin_worker_multi_source.sql'
 DAILY_RUN_LIMIT = ROOT / 'supabase/migrations/20261015000500_admin_worker_daily_run_limit.sql'
+IMMEDIATE_CONTINUATION = ROOT / 'supabase/migrations/20261019000100_admin_worker_immediate_continuation.sql'
 STANDARD_TEMPLATE = ROOT / 'supabase/migrations/20261015000300_admin_acquisition_standard_template.sql'
 DRAFT_ONLY = ROOT / 'supabase/migrations/20261015000200_admin_acquisition_draft_only.sql'
 configured_bin = os.environ.get('MAHSHAR_PG_BIN')
@@ -103,11 +103,10 @@ with tempfile.TemporaryDirectory(prefix='mahshar-worker-test-') as temporary:
             '20261001000100', '20261001000110',
             '20261002000100', '20261004000100', '20261005000100', '20261005000200', '20261005000300',
             '20261007000100', '20261007000200', '20261008000100', '20261008000200',
-            '20261014000100', '20261014000200', '20261014000300', '20261014000400', '20261014000500', '20261014000600', '20261014000700', '20261015000100', '20261015000200', '20261015000300', '20261015000400', '20261015000500', '20261015000600', '20261017000100', '20261018000100', '20261018000200', '20261018000300', '20261018000400', '20261019000100', '20261019000200',
-            '20261020000100', '20261021000100',
+            '20261014000100', '20261014000200', '20261014000300', '20261014000400', '20261014000500', '20261014000600', '20261014000700', '20261015000100', '20261015000200', '20261015000300', '20261015000400', '20261015000500', '20261015000600', '20261017000100', '20261019000100',
         ]
         for migration in migrations:
-            if migration.name.split('_')[0] < '20261018000200' and migration not in (MIGRATION, PRIVILEGE_REPAIR, DISCOVERY, REVIEW_BAND, QUALIFIED_TARGET, RETRY_IDEMPOTENCY, CONTACT_DISCOVERY, CONTACT_REENRICHMENT, ADMIN_OUTREACH, ADMIN_OUTREACH_V2, ADMIN_OUTREACH_DELIVERY, ADMIN_ACQUISITION, AUDIT_LIFECYCLE, AUDIT_SEND, AUDIT_INBOUND, AUDIT_IDENTITY, CONTINUOUS, DRAFT_PROVENANCE, CONTACT_COVERAGE, DRAFT_ONLY, STANDARD_TEMPLATE, NAME_INTEGRITY, DAILY_RUN_LIMIT, BREVO_DELIVERY, MAIL_REGISTRY, MULTI_SOURCE):
+            if migration not in (MIGRATION, PRIVILEGE_REPAIR, DISCOVERY, REVIEW_BAND, QUALIFIED_TARGET, RETRY_IDEMPOTENCY, CONTACT_DISCOVERY, CONTACT_REENRICHMENT, ADMIN_OUTREACH, ADMIN_OUTREACH_V2, ADMIN_OUTREACH_DELIVERY, ADMIN_ACQUISITION, AUDIT_LIFECYCLE, AUDIT_SEND, AUDIT_INBOUND, AUDIT_IDENTITY, CONTINUOUS, DRAFT_PROVENANCE, CONTACT_COVERAGE, DRAFT_ONLY, STANDARD_TEMPLATE, NAME_INTEGRITY, DAILY_RUN_LIMIT, BREVO_DELIVERY, MAIL_REGISTRY, IMMEDIATE_CONTINUATION):
                 sql('BEGIN;\n' + migration.read_text() + '\nCOMMIT;')
 
         # Model Supabase projects whose default ACLs expose new objects. The
@@ -2386,6 +2385,8 @@ with tempfile.TemporaryDirectory(prefix='mahshar-worker-test-') as temporary:
         except subprocess.CalledProcessError as error:
             raise AssertionError(error.stderr) from error
         exec(compile((ROOT / 'tests/admin-worker/brevo-delivery-postgres.py').read_text(), 'brevo-delivery-postgres.py', 'exec'))
+        sql('BEGIN;\n' + MAIL_REGISTRY.read_text() + '\nCOMMIT;')
+        exec(compile((ROOT / 'tests/admin-worker/immediate-continuation-postgres.py').read_text(), 'immediate-continuation-postgres.py', 'exec'))
         print('PASS: Worker, Admin Outreach, Acquisition and Continuous migrations, privileges, history, retries and lifecycle; Groq provenance history, atomicity, replay and content binding')
     finally:
         if started:

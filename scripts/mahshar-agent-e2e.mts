@@ -1,19 +1,8 @@
-import { chmod, readFile, writeFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import { privateKeyToAccount } from 'viem/accounts'
-import { MahsharPublicAgent, type AgentSigner, type CapabilityStore } from './mahshar-agent-client.mjs'
-
-class JsonCapabilityStore implements CapabilityStore {
-  constructor(private readonly path: string) {}
-  private async all(): Promise<Record<string, string>> {
-    try { return JSON.parse(await readFile(this.path, 'utf8')) as Record<string, string> } catch { return {} }
-  }
-  private key(wallet: string, apiId: string) { return `${wallet.toLowerCase()}:${apiId}` }
-  async get(wallet: string, apiId: string) { return (await this.all())[this.key(wallet, apiId)] ?? null }
-  async set(wallet: string, apiId: string, capability: string) {
-    const values = await this.all(); values[this.key(wallet, apiId)] = capability
-    await writeFile(this.path, JSON.stringify(values, null, 2), { mode: 0o600 }); await chmod(this.path, 0o600)
-  }
-}
+import { MahsharPublicAgent, type AgentSigner } from './mahshar-agent-client.mjs'
+import { JsonPurchaseJournal } from './mahshar-agent-journal.mjs'
 
 function liveSigner(): AgentSigner {
   const privateKey = process.env.MAHSHAR_AGENT_E2E_PRIVATE_KEY
@@ -43,7 +32,9 @@ async function main() {
   const agent = new MahsharPublicAgent(
     baseUrl,
     liveSigner(),
-    new JsonCapabilityStore(process.env.MAHSHAR_AGENT_E2E_CAPABILITY_FILE ?? '.mahshar-agent-capabilities.json'),
+    // Outside the repository; private directory/file required. Existing legacy files are never replaced.
+    new JsonPurchaseJournal(process.env.MAHSHAR_AGENT_E2E_CAPABILITY_FILE
+      ?? join(homedir(), '.local', 'state', 'mahshar-agent', 'purchases.json')),
     fetch,
     maxPrice,
   )
@@ -51,7 +42,7 @@ async function main() {
   const selected = [agent.select(listings, 'path'), agent.select(listings, 'envelope')]
   for (const listing of selected) {
     const execution = await agent.execute(listing)
-    await agent.retrieve(listing)
+    await agent.retrieve(listing, { journalId: execution.journalId })
     await agent.replay(execution)
     console.log(`PASS: ${listing.method} ${listing.name} settled, delivered, capability-read, and replay-checked.`)
   }

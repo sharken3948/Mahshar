@@ -1,11 +1,47 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { sourcePage, DISCOVERY_SOURCES } from '../../src/lib/free-api-worker/sources'
+import { sourcePage, DISCOVERY_SOURCES, type Source } from '../../src/lib/free-api-worker/sources'
 import { usableCandidates, emptyResult, type Candidate } from '../../src/lib/free-api-worker/model'
 import { functional } from '../../src/lib/free-api-worker/pipeline'
 import { documentation } from '../../src/lib/free-api-worker/discovery'
 import { Network } from '../../src/lib/free-api-worker/network'
 const page = (body: string, url: string) => ({ body, url, type: 'text/html', status: 200, sha256: 'fixture' })
+test('machine-readable independent directory entries preserve endpoint provenance', () => {
+  const source = DISCOVERY_SOURCES.find(s => s.id === 'public-api-lists-json')!
+  const rows = sourcePage(source, page(JSON.stringify({ count: 1, entries: [{ name: 'Books', description: 'Book data API', url: 'https://books.example.org/docs', endpoint: 'https://books.example.org/api/books' }] }), source.url))
+  assert.equal(rows.leads.length, 1)
+  assert.deepEqual(rows.leads[0].endpoints, ['https://books.example.org/api/books'])
+  assert.equal(rows.leads[0].serviceIdentity, 'json-list:https://books.example.org/api/books')
+})
+test('Data.gov Socrata catalog rows become bounded public JSON resources', () => {
+  const source: Source = { id: 'fixture-socrata', name: 'fixture', url: 'https://api.us.socrata.com/api/catalog/v1', kind: 'socrata' }
+  const rows = sourcePage(source, page(JSON.stringify({ results: [{ permalink: 'https://data.example.gov/dataset/Books/12345678-abcd-1234-abcd-1234567890ab', resource: { id: '12345678-abcd-1234-abcd-1234567890ab', name: 'Books', description: 'Public books data' } }] }), source.url))
+  assert.equal(rows.leads.length, 1)
+  assert.equal(rows.leads[0].endpoints?.[0], 'https://data.example.gov/resource/12345678-abcd-1234-abcd-1234567890ab.json')
+  assert.ok(rows.leads[0].sources.includes(source.url))
+})
+test('CKAN government resources are bounded, API-shaped, and source-tracked', () => {
+  const source: Source = { id: 'fixture-ckan', name: 'fixture', url: 'https://catalog.example.org/api/3/action/package_search', kind: 'ckan' }
+  const body = JSON.stringify({ result: { results: [{ title: 'Public permits API', notes: 'JSON API for permits', url: 'https://data.example.gov/datasets/permits', resources: [
+    { name: 'JSON endpoint', format: 'JSON', url: 'https://data.example.gov/api/permits' },
+    { name: 'Bulk archive', format: 'ZIP', url: 'https://data.example.gov/download/permits.zip' },
+  ] }] } })
+  const rows = sourcePage(source, page(body, source.url))
+  assert.equal(rows.leads.length, 1)
+  assert.deepEqual(rows.leads[0].endpoints, ['https://data.example.gov/api/permits'])
+  assert.ok(rows.leads[0].sources.includes(source.url))
+})
+test('APIs.json entries use documentation properties and stable identities', () => {
+  const source: Source = { id: 'fixture-apis-json', name: 'fixture', url: 'https://catalog.example.org/apis', kind: 'apis-json' }
+  const body = JSON.stringify({ apis: [{ name: 'Books API', description: 'Book search API', properties: [
+    { type: 'Documentation', url: 'https://books.example.org/docs' },
+    { type: 'OpenAPI', url: 'https://books.example.org/openapi.json' },
+  ] }] })
+  const rows = sourcePage(source, page(body, source.url))
+  assert.equal(rows.leads.length, 1)
+  assert.equal(rows.leads[0].docs, 'https://books.example.org/docs')
+  assert.equal(rows.leads[0].serviceIdentity, 'apis-json:https://books.example.org/docs')
+})
 test('Mixed Analytics uses the labelled link and ignores directory/tool rows', () => {
   const source = DISCOVERY_SOURCES.find(s => s.id === 'mixed-analytics')!
   const rows = sourcePage(source,page('<tr><td>1</td><td>Books</td><td><a href="https://books.example.org/docs"></a><a href="https://books.example.org/docs">Books</a></td><td>Book data API</td><td><a href="https://books.example.org/books?q=test">sample</a></td></tr>',source.url))

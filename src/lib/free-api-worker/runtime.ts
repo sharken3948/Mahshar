@@ -4,6 +4,9 @@ import { DISCOVERY_SOURCES, freshDiscovery, sourcePage, type Source } from './so
 import { AccessError, Network } from './network'
 import { evaluate } from './pipeline'
 import { DatabaseStore, type Store } from './store'
+import { runWorkerBurst, type WorkerStepResult } from './workflow-burst'
+
+export type StepResult = WorkerStepResult
 
 export async function databaseStore() { return new DatabaseStore(createServiceClient()) }
 
@@ -41,13 +44,14 @@ async function discoverBatch(store: Store, generation: string, transport: Networ
     stats.pages++; progress.seen.push(url)
   }
   const batch = pending.slice(0, 50), remaining = pending.slice(50)
-  if (!remaining.length && !progress.urls.length) { progress.source++; progress.seen = [] }
+  // Keep the source cursor on the source that produced this batch. Advancing
+  // before the final batch is admitted/evaluated misattributes pending leads to
+  // the next source and breaks resumable per-source accounting.
   await store.saveDiscovery(generation, progress, remaining, batch, source.id, saved.progress)
 }
 
-export type StepResult = 'continue' | 'done' | { waitUntil: string }
 /** A finite batch of the existing inventory; three in flight, fifty per durable step. */
-export async function tick(store: Store, generation: string, network?: Network, sources: Source[] = DISCOVERY_SOURCES): Promise<StepResult> {
+export async function tick(store: Store, generation: string, network?: Network, sources: Source[] = DISCOVERY_SOURCES): Promise<WorkerStepResult> {
   const state = await store.state()
   if (state.status !== 'running' || state.generation !== generation) return 'done'
   // Stop fences new claims. In-flight candidates finish and save their evidence safely.
@@ -84,7 +88,7 @@ export async function tick(store: Store, generation: string, network?: Network, 
 export async function workerStep(generation: string) {
   'use step'
   const store = await databaseStore()
-  try { return await tick(store, generation) }
+  try { return await runWorkerBurst(() => tick(store, generation)) }
   catch {
     await store.finish(generation, {}, 'Processing interrupted; saved results retained. Resume after active leases expire.')
     return 'done'

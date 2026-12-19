@@ -1,9 +1,10 @@
 import { deliverFreeListing } from '@/lib/free-api-worker/free-delivery'
 import { credentialProxyAllowed } from '@/lib/marketplace/listing-security'
-import { NextRequest, NextResponse } from 'next/server'
+import { NextRequest, NextResponse, after } from 'next/server'
 import { proxyRequest, proxyResponseEnvelope } from '@/lib/proxy'
 import { verifyAndSettlePayment, build402Response, paymentInfrastructureStatus, paymentResponseHeader } from '@/lib/gateway'
 import { paymentErrorMessage } from '@/lib/payments/errors'
+import { writeMemo } from '@/lib/memo'
 import { createServiceClient } from '@/lib/supabase/server'
 import { issuePurchaseAccess } from '@/lib/marketplace/purchase-access'
 import { resolveListingProxyMethod } from '@/lib/proxy-policy'
@@ -27,7 +28,7 @@ async function handle(request: NextRequest, apiId: string, method: 'GET' | 'POST
   const supabase = createServiceClient()
   const { data: listing, error } = await supabase
     .from('api_listings')
-    .select('id, name, price_per_call, seller_wallet, encrypted_key, verified_at, is_active, free_worker_candidate_id, method, endpoint_url, auth_type, auth_param_name, body_required, request_schema, dynamic_path_supported, path_parameters, query_parameters')
+    .select('id, name, price_per_call, seller_wallet, encrypted_key, verified_at, is_active, source, free_worker_candidate_id, method, endpoint_url, auth_type, auth_param_name, body_required, request_schema, dynamic_path_supported, path_parameters, query_parameters')
     .eq('id', apiId)
     .single()
 
@@ -39,14 +40,6 @@ async function handle(request: NextRequest, apiId: string, method: 'GET' | 'POST
   }
 
   if (!credentialProxyAllowed(listing)) return NextResponse.json({ error: 'Endpoint requires verification' }, { status: 409 })
-
-  let providerBuyerWallet: string | null = null
-  if (listing.auth_type === 'oauth_pkce' || listing.auth_type === 'oauth_client_credentials') {
-    const { providerOAuthPreflight } = await import('@/lib/marketplace/provider-oauth-preflight')
-    const connectionRequired = await providerOAuthPreflight(request, listing)
-    if (!connectionRequired.ok) return connectionRequired.response
-    providerBuyerWallet = connectionRequired.buyerWallet
-  }
 
   const resolvedMethod = resolveListingProxyMethod(method, listing.method)
   if ('error' in resolvedMethod) {
@@ -117,12 +110,6 @@ async function handle(request: NextRequest, apiId: string, method: 'GET' | 'POST
   if (!paymentResult.payer || !paymentResult.attemptId || !paymentResult.callId) {
     return NextResponse.json({ error: 'Payment settled but payer address is missing' }, { status: 402 })
   }
-  if (providerBuyerWallet && paymentResult.payer.toLowerCase() !== providerBuyerWallet) {
-    return NextResponse.json({ error: 'provider_account_wallet_mismatch', payment: 'ACCOUNTING_COMPLETE',
-      attemptId: paymentResult.attemptId,
-      warning: 'Use the payment payer wallet session and retry with the same proof. Do not make another payment.' },
-    { status: 403, headers: { 'Cache-Control': 'no-store', 'PAYMENT-RESPONSE': paymentResponseHeader(paymentResult) } })
-  }
 
   const purchaseAccessToken = issuePurchaseAccess({ purchaseId: paymentResult.callId, apiId, buyerWallet: paymentResult.payer })
   const paidHeaders = { 'Cache-Control': 'no-store', 'PAYMENT-RESPONSE': paymentResponseHeader(paymentResult) }
@@ -161,6 +148,9 @@ async function handle(request: NextRequest, apiId: string, method: 'GET' | 'POST
     canonicalTarget,
     incomingHeaders: {},
     body: upstreamBody,
+    // A Free Worker listing can be disabled after this request passed admission and settled.
+    // The claimed paid delivery still rechecks its contract and remains single-execution.
+    requireActive: listing.source !== 'free-worker',
   })
 
   let persistedDeliveryState = result.deliveryOutcome === 'succeeded' ? 'SUCCEEDED' :
@@ -180,6 +170,16 @@ async function handle(request: NextRequest, apiId: string, method: 'GET' | 'POST
       ...(result.responsePersisted ? { retrieve_response: '/api/calls/last-response' } : {}),
     }, { status: 503, headers: paidHeaders })
   }
+
+  // Deferred via `after` so the memo tx is guaranteed to complete on Vercel
+  // serverless — a bare fire-and-forget promise freezes when the response ships.
+  if (persistedDeliveryState === 'SUCCEEDED' || persistedDeliveryState === 'FAILED_FINAL') after(() =>
+    writeMemo(
+      listing.name as string,
+      sellerAddress,
+      paymentResult.callId ?? apiId,
+    ).catch(err => console.error('[memo] failed:', (err as Error).message ?? err))
+  )
 
   return NextResponse.json(
     proxyResponseEnvelope({ body: result.body, latencyMs: result.latencyMs, deliveryState: persistedDeliveryState,

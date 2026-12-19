@@ -99,7 +99,5 @@ async function latencyResponse(database: Database = createServiceClient()) {
 }
 
 export async function GET() {
-  const response = await latencyResponse();
-  response.headers.set('Cache-Control', 'no-store');
-  return response;
+  return latencyResponse();
 }

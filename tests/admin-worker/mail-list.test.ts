@@ -158,7 +158,6 @@ test('missing migration stops before context, budgets, source requests, candidat
   const { WorkerMailInfrastructureError } = await import('../../src/lib/admin-worker/discovery/provider-history')
   let actions = 0
   boundary.rpcOverride = async name => {
-    if (name === 'mahshar_worker_discovery_ready') return { data: true, error: null }
     assert.equal(name, 'mahshar_worker_mail_recover')
     return { data: null, error: { code: 'PGRST202', message: 'missing required RPC' } }
   }
@@ -210,7 +209,7 @@ test('retained legacy work uses the existing processor, remains resumable, and o
         qualified: 1, persisted: 1, reviewCandidate: 0, deferred: 0, tractionScored: 1 }
     },
   }
-  const result = await processDiscoveryRange(id, 0, 0, dependencies)
+  const result = await processDiscoveryRange(id, 0, 5, dependencies)
   assert.deepEqual(processed, ['0']); assert.deepEqual(finished, ['0']); assert.equal(result.nextIndex, 0)
 })
 
@@ -237,19 +236,17 @@ test('evidence refresh requires fresh owned documentation, respects budgets and 
   await assert.rejects(refreshMailIdentity(id,candidate,undefined,{...dependencies,save:async()=>{throw new Error('database unavailable')}}),/database unavailable/)
 })
 
-test('fresh work reaches the qualified target before any retained recovery claims', async () => {
-  let legacyClaims = 0
-  const result = await processDiscoveryRange(id, 0, 1, {
-    recoverPendingEmails: async () => {},
-    getDiscoveryRunContext: async () => ({ batchId: id, rootRunNumber: 1,
-      deadlineAt: new Date(Date.now() + 60000).toISOString(), qualifiedCount: 49, qualifiedTarget: 50 }),
-    getDiscoveryCandidates: async () => [{ id, ordinal: 0, status: 'pending' } as DurableCandidate],
-    processDiscoveryCandidate: async () => ({ status: 'persisted', reasonCode: 'qualified', discovered: 1,
-      duplicate: 0, filtered: 0, qualified: 1, persisted: 1, reviewCandidate: 0, deferred: 0, tractionScored: 1, targetReached: true }),
-    claimMailRecoveryCandidates: async () => { legacyClaims++; return [] },
+test('retained processing does not spend a fresh slot or start after deferred work reaches the qualified target', async () => {
+  let legacyClaims=0
+  const result=await processDiscoveryRange(id,0,5,{
+    recoverPendingEmails:async()=>{}, claimContactEnrichmentCandidates:async()=>[],
+    getDiscoveryRunContext:async()=>({batchId:id,rootRunNumber:1,deadlineAt:new Date(Date.now()+60000).toISOString(),qualifiedCount:49,qualifiedTarget:50}),
+    claimDeferredCandidates:async()=>[{id,status:'deferred'} as DurableCandidate],
+    processDiscoveryCandidate:async()=>({status:'persisted',reasonCode:'qualified',discovered:0,duplicate:0,filtered:0,qualified:1,persisted:1,reviewCandidate:0,deferred:0,tractionScored:1,targetReached:true}),
+    claimMailRecoveryCandidates:async()=>{legacyClaims++;return[]},
   })
-  assert.equal(legacyClaims, 0); assert.equal(result.nextIndex, 1)
-  assert.equal(result.outcomes.reduce((count, item) => count + item.discovered, 0), 1)
+  assert.equal(legacyClaims,0);assert.equal(result.nextIndex,0)
+  assert.equal(result.outcomes.reduce((count,item)=>count+item.discovered,0),0)
 })
 
 test('source database RPC failures remain infrastructure errors even after the initial readiness check', async () => {
@@ -315,7 +312,6 @@ test('reconciliation checkpoints only after the provider transaction and safely 
   let fail = true
   boundary.rpcOverride = async (name, args) => {
     calls.push(name)
-    if (name === 'mahshar_worker_discovery_ready') return { data: true, error: null }
     if (name === 'mahshar_worker_mail_recover') {
       assert.deepEqual(args, { p_run_id: id, p_limit: 25 })
       return { data: { processed: 25, cursorBefore: null, cursorAfter: id }, error: null }
@@ -327,8 +323,8 @@ test('reconciliation checkpoints only after the provider transaction and safely 
   await assert.rejects(recoverPendingEmails(id), /checkpoint_unavailable/)
   fail = false
   await recoverPendingEmails(id)
-  assert.deepEqual(calls, ['mahshar_worker_discovery_ready','mahshar_worker_mail_recover','mahshar_worker_mail_checkpoint_recovery',
-    'mahshar_worker_discovery_ready','mahshar_worker_mail_recover','mahshar_worker_mail_checkpoint_recovery'])
-  boundary.rpcOverride = async name => ({ data: name === 'mahshar_worker_discovery_ready' ? true : 0, error: null })
+  assert.deepEqual(calls, ['mahshar_worker_mail_recover','mahshar_worker_mail_checkpoint_recovery',
+    'mahshar_worker_mail_recover','mahshar_worker_mail_checkpoint_recovery'])
+  boundary.rpcOverride = async () => ({ data: 0, error: null })
   await assert.rejects(recoverPendingEmails(id), /infrastructure_unavailable/)
 })

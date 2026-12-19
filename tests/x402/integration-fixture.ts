@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server.js'
 import { MemoryStore, payer, seller, apiId } from './fixture'
-export const state = { store: new MemoryStore(), storageReady: true, settled: 0, proxied: 0, upstreamStatus: 200, deliveryOutcome: undefined as undefined | 'succeeded' | 'failed_final' | 'failed_retryable' | 'unknown', proxyBody: { fixture: true } as unknown, proxyErrorCode: undefined as string | undefined, verified: 0, listingMethod: 'POST', listingPrice: 0.001, listingBodyRequired: false, listingRequestSchema: null as Record<string, unknown> | null, listingDynamicPath: false, listingPathParameters: null as unknown[] | null, listingQueryParameters: null as unknown[] | null, lastProxyInput: null as Record<string, unknown> | null, configs: [] as Record<string, unknown>[] }
+export const state = { store: new MemoryStore(), storageReady: true, settled: 0, proxied: 0, upstreamStatus: 200, deliveryOutcome: undefined as undefined | 'succeeded' | 'failed_final' | 'failed_retryable' | 'unknown', proxyBody: { fixture: true } as unknown, proxyErrorCode: undefined as string | undefined, verified: 0, listingMethod: 'POST', listingPrice: 0.001, listingActive: true, listingSource: 'manual', disableAfterSettlement: false, listingBodyRequired: false, listingRequestSchema: null as Record<string, unknown> | null, listingDynamicPath: false, listingPathParameters: null as unknown[] | null, listingQueryParameters: null as unknown[] | null, lastProxyInput: null as Record<string, unknown> | null, configs: [] as Record<string, unknown>[] }
 export const settlementStore = () => state.store
 export async function settlementStorageReady() { if (!state.storageReady) throw new Error('storage unavailable') }
 export class AppKit { constructor() { throw new Error('Unrelated payout API forbidden in settlement tests') } }
@@ -9,7 +9,7 @@ export function createViemAdapterFromPrivateKey() { throw new Error('Payout adap
 export class BatchFacilitatorClient {
   constructor(config: Record<string, unknown>) { state.configs.push(config) }
   async verify(_p: unknown, r: { network: string }) { state.verified++; return { isValid: r.network === 'eip155:5042', payer } }
-  async settle(_p: unknown, r: { network: string }) { state.settled++; return { success: true, payer, network: r.network, transaction: 'sdk-canonical-id' } }
+  async settle(_p: unknown, r: { network: string }) { state.settled++; if (state.disableAfterSettlement) state.listingActive = false; return { success: true, payer, network: r.network, transaction: 'sdk-canonical-id' } }
 }
 export function createServiceClient() {
   return { async rpc(name: string) {
@@ -20,7 +20,7 @@ export function createServiceClient() {
     const q = {
       select() { return q }, eq(k: string, v: string) { filters[k] = v; return q },
       async single() { return { data: { id: apiId, name: 'fixture', price_per_call: state.listingPrice, seller_wallet: seller,
-        is_active: true, encrypted_key: null, method: state.listingMethod, endpoint_url: 'https://seller.example/execute',
+        is_active: state.listingActive, source: state.listingSource, encrypted_key: null, method: state.listingMethod, endpoint_url: 'https://seller.example/execute',
         auth_type: 'public', auth_param_name: null, body_required: state.listingBodyRequired, request_schema: state.listingRequestSchema,
         dynamic_path_supported: state.listingDynamicPath, path_parameters: state.listingPathParameters,
         query_parameters: state.listingQueryParameters }, error: null } },
@@ -33,6 +33,10 @@ export function createServiceClient() {
   } }
 }
 export async function proxyRequest(input: Record<string, unknown>) {
+  if (!state.listingActive && input.requireActive !== false) return {
+    status: 404, body: { error: 'API not found' }, latencyMs: 0,
+    deliveryOutcome: 'failed_retryable' as const, errorCode: 'listing_unavailable', responsePersisted: false,
+  }
   state.proxied++
   state.lastProxyInput = structuredClone(input)
   return {
@@ -48,6 +52,7 @@ export function proxyResponseEnvelope(input: { body: unknown; latencyMs: number;
   return { response: input.body, latency_ms: input.latencyMs, payment: 'ACCOUNTING_COMPLETE', delivery_state: input.deliveryState,
     retryable: input.retryable, attemptId: input.attemptId, purchase_access_token: input.purchaseAccessToken }
 }
+export async function writeMemo() {}
 export function withWallet(handler: (r: Request, wallet: string) => Promise<Response>) {
   return (r: Request) => {
     const wallet = r.headers.get('x-test-principal')

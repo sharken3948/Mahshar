@@ -1,13 +1,7 @@
-import type { AuthType } from '@/types'
-import { PROVIDER_AUTH_TYPES } from '@/lib/marketplace/provider-auth-config'
-import { ResourceBudgetError } from '@/lib/resource-budget'
-import { budgetedCompletion } from '@/lib/groq-completion'
-import { GroqAnalysisError } from '@/lib/groq-analysis-error'
-import { assertBulkAttempt } from '@/lib/free-api-worker/bulk-attempt'
 import { validateDeclaredParameterMetadata, type DeclaredParameter } from '@/lib/marketplace/proxy-target';
 import {
   GROQ_MODEL, UNTRUSTED_CLOSE, UNTRUSTED_OPEN, ensureGroqAvailable, fenceUntrusted,
-  redactSecrets, redactUrlSecrets, safePromptField,
+  groq, redactSecrets, redactUrlSecrets, safePromptField,
 } from '@/lib/groq-neutral';
 
 export {
@@ -54,7 +48,7 @@ export interface SetupSuggestions {
   description: string | null;
   category: string | null;
   method: 'GET' | 'POST' | 'PUT' | 'DELETE' | null;
-  auth_type: AuthType | null;
+  auth_type: 'public' | 'apikey' | 'bearer' | 'queryparam' | null;
   auth_param_name: string | null;
   example_request: string | null;
   example_response: string | null;
@@ -84,7 +78,7 @@ function boundedStrings(value: unknown, maxItems = 50): string[] | null {
 
 const CATEGORIES = new Set(['AI', 'Data', 'Finance', 'Weather', 'Geo', 'Social', 'Media', 'Utility', 'Other']);
 const METHODS = new Set(['GET', 'POST', 'PUT', 'DELETE']);
-const AUTH_TYPES = new Set<string>(PROVIDER_AUTH_TYPES);
+const AUTH_TYPES = new Set(['public', 'apikey', 'bearer', 'queryparam']);
 
 function nullableString(value: unknown, maxLength: number): string | null {
   return typeof value === 'string' && value.trim() && value.length <= maxLength ? value.trim() : null;
@@ -236,7 +230,7 @@ Return ONLY valid JSON with NO markdown:
     "description": <plain description under 300 characters or null>,
     "category": <allowed category or null>,
     "method": <GET, POST, PUT, DELETE, or null>,
-    "auth_type": <public, apikey, bearer, queryparam, basic, headers, authorization, oauth_client_credentials, oauth_pkce, or null>,
+    "auth_type": <public, apikey, bearer, queryparam, or null>,
     "auth_param_name": <credential query name or null>,
     "example_request": <valid JSON string or null>,
     "example_response": <valid JSON string or null>,
@@ -253,7 +247,7 @@ export async function scoreApi(listing: ScoreListing, realTestResult?: RealTestR
   for (let attempt = 0; attempt < 2; attempt++) {
     let completion;
     try {
-      completion = await budgetedCompletion('score', {
+      completion = await groq.chat.completions.create({
         model: GROQ_MODEL,
         messages: [
           { role: 'system', content: SCORE_SYSTEM_PROMPT },
@@ -265,12 +259,8 @@ export async function scoreApi(listing: ScoreListing, realTestResult?: RealTestR
     } catch (err: unknown) {
       // Transient / network error — surface it so the seller can retry a
       // fresh request. Do not consume the "one retry" budget for these.
-      if (err instanceof ResourceBudgetError) throw err
-      // A Bulk deadline is an application timeout, not a provider failure.
-      assertBulkAttempt()
-      const failure = new GroqAnalysisError(err)
-      console.warn('groq_analysis_failed', failure.details)
-      throw failure;
+      const message = err instanceof Error ? err.message : String(err);
+      throw new Error(`Groq API error (scoreApi): ${message}`);
     }
     const content = completion.choices[0]?.message?.content ?? '{}';
     try {
@@ -326,7 +316,7 @@ export async function matchApis(
   const userPrompt = buildMatchPrompt(query, apis);
   let completion;
   try {
-    completion = await budgetedCompletion('match', {
+    completion = await groq.chat.completions.create({
       model: GROQ_MODEL,
       messages: [
         { role: 'system', content: MATCH_SYSTEM_PROMPT },
@@ -337,7 +327,6 @@ export async function matchApis(
     });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);
-    if (err instanceof ResourceBudgetError) throw err
     throw new Error(`Groq API error (matchApis): ${message}`);
   }
 

@@ -4,7 +4,6 @@ import json
 import pathlib
 import subprocess
 import tempfile
-import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 BIN = pathlib.Path(os.environ.get('MAHSHAR_PG_BIN', '/home/gurka/.local/state/mahshar-canary/pg/lib/postgresql/16/bin'))
@@ -16,23 +15,21 @@ with tempfile.TemporaryDirectory(prefix='mahshar-worker-replacement-metadata-') 
     def run(args, **kwargs):
         return subprocess.run([str(a) for a in args], env=ENV, text=True, capture_output=True, check=True, timeout=60, **kwargs)
     def sql(query):
-        try:
-            return run([BIN/'psql', '-XqAt', '-v', 'ON_ERROR_STOP=1', '-h', root, '-p', '55476', '-U', 'worker_test', '-d', 'postgres'], input=query).stdout.strip()
-        except subprocess.CalledProcessError as error:
-            print(error.stderr)
-            raise
+        return run([BIN/'psql', '-XqAt', '-v', 'ON_ERROR_STOP=1', '-h', root, '-p', '55476', '-U', 'worker_test', '-d', 'postgres'], input=query).stdout.strip()
     run([BIN/'initdb', '-D', root/'data', '-U', 'worker_test', '-A', 'trust', '--no-sync'])
     try:
         run([BIN/'pg_ctl', '-D', root/'data', '-l', root/'postgres.log', '-o', f"-k {root} -p 55476 -c listen_addresses=''", '-w', 'start'])
         sql('CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role BYPASSRLS;')
-        for migration in sorted((ROOT/'supabase/migrations').glob('*.sql'), key=lambda p: p.name.split('_', 1)[0]):
-            sql(migration.read_text())
+        for name in ['20240626000000_core_schema_baseline.sql', '20240627_discovery.sql', '20260926000300_agent_listing_metadata.sql']:
+            sql((ROOT/'supabase/migrations'/name).read_text())
+        sql("ALTER TABLE public.api_listings ADD COLUMN method text DEFAULT 'GET', ADD COLUMN verified_at timestamptz, ADD COLUMN expected_status_codes integer[], ADD COLUMN consecutive_transient_count integer DEFAULT 0")
+        for name in ['20261026205225_free_api_worker_replacement.sql', '20261027184622_free_api_worker_admin_phase1.sql', '20261027212210_free_api_worker_bulk_listing.sql', '20261027214854_free_api_worker_owner_rights_confirmation.sql']:
+            sql((ROOT/'supabase/migrations'/name).read_text())
         env = dict(ENV, FREE_WORKER_TEST_SOCKET=str(root), FREE_WORKER_TEST_PSQL=str(BIN/'psql'), GROQ_API_KEY='offline-fixture')
-        test_file = sys.argv[1] if len(sys.argv) > 1 else 'tests/free-api-worker/metadata.test.ts'
-        result = subprocess.run(['node', '--require', './tests/free-api-worker/phase3-register.cjs', '--import', 'tsx', test_file], cwd=ROOT, env=env, timeout=180)
+        result = subprocess.run(['node', '--require', './tests/free-api-worker/phase3-register.cjs', '--import', 'tsx', 'tests/free-api-worker/metadata.test.ts'], cwd=ROOT, env=env, timeout=180)
         if result.returncode:
             raise RuntimeError('Metadata integration failed')
-        print(f'PASS disposable PostgreSQL integration: {test_file}')
+        print('PASS disposable PostgreSQL: actual Bulk List → Seller analysis → Groq validation → category/score persistence → activation')
         # Optional, real Groq preparation artifact. Apply it only to local snapshot fixtures.
         plan_dir = os.environ.get('MAHSHAR_METADATA_PLAN_DIR')
         if plan_dir:
@@ -54,9 +51,8 @@ with tempfile.TemporaryDirectory(prefix='mahshar-worker-replacement-metadata-') 
                 sql(f"INSERT INTO public.api_listings({','.join(fields)},payment_model,owner_rights_confirmation) VALUES ({values},'pay-per-call',{literal(json.dumps(receipt))}::jsonb)")
                 for _ in range(row['call_count']):
                     sql(f"INSERT INTO public.api_calls(api_id,buyer_wallet,payment_type,latency_ms,success) VALUES ({literal(row['id'])},'fixture-buyer','pay-per-call',42,true)")
-                for index in range(row['purchase_count']):
-                    reference = f"fixture-only-{row['id']}-{index}"
-                    sql(f"INSERT INTO public.purchases(api_id,buyer_wallet,amount_usdc,tx_hash) VALUES ({literal(row['id'])},'fixture-buyer',0.0011,{literal(reference)})")
+                for _ in range(row['purchase_count']):
+                    sql(f"INSERT INTO public.purchases(api_id,buyer_wallet,amount_usdc,tx_hash) VALUES ({literal(row['id'])},'fixture-buyer',0.0011,'fixture-only-reference')")
             ids = ','.join(literal(entry['id']) for entry in prepared)
             def preserved():
                 return sql(f"SELECT md5(jsonb_agg(to_jsonb(t)-'category'-'score' ORDER BY id)::text) FROM public.api_listings t WHERE id IN ({ids})")

@@ -334,6 +334,15 @@ test('Swagger/Redoc configuration is followed as documentation, never service pr
   assert.ok(requests.includes('https://books.example.org/spec.json'))
   assert.ok(!requests.includes('https://books.example.org/swagger.css'))
 })
+test('Scalar data-url OpenAPI configuration is followed as documentation', async () => {
+  const { network, requests } = fixture({
+    [item.docs]: new Response('<script id="api-reference" data-url="/openapi.json"></script>'),
+    'https://books.example.org/openapi.json': Response.json({ openapi: '3.1.0', servers: [{ url: 'https://books.example.org' }], paths: { '/books': { get: {} } } }),
+    'https://books.example.org/books': Response.json({ books: [{ title: 'Example' }] }),
+  })
+  assert.equal((await evaluate(item, network)).technical, 'PASSED')
+  assert.ok(requests.includes('https://books.example.org/openapi.json'))
+})
 test('JSON hypermedia links lead to real data; the directory itself is not proof', async () => {
   const { network } = fixture({ [item.docs]: Response.json({ books: 'https://books.example.org/books' }),
     'https://books.example.org/books': Response.json({ books: [{ title: 'A book' }] }) })
@@ -511,6 +520,12 @@ test('relative code samples and legacy HTTP examples are resolved without plaint
   const configured={...doc,body:'<select id="baseUrl"><option value="https://books.example.org"></option></select><pre>curl -s {base}/api/books</pre>'}
   assert.deepEqual(examples(configured,item),['https://books.example.org/api/books'])
 })
+test('explicit linked API examples resolve across documentation hosts without guessing paths', () => {
+  const country = { ...page({}), url: 'https://fabian7593.github.io/CountryAPI/', body: '<a href="http://countryapi.gear.host/v1/Country/getCountries">GET countries API</a>' }
+  assert.deepEqual(examples(country, { ...item, docs: country.url }), ['https://countryapi.gear.host/v1/Country/getCountries'])
+  const crossHost = { ...page({}), url: 'https://docs.books.example.org/api/', body: '<a href="https://api.books.example.org/v1/books?limit=1">API example</a>' }
+  assert.deepEqual(examples(crossHost, { ...item, docs: crossHost.url }), ['https://api.books.example.org/v1/books?limit=1'])
+})
 test('SSRF, credentials, health and side effects rejected before dispatch', () => {
   for (const url of ['https://127.0.0.1/a', 'https://10.0.0.1/a', 'https://localhost/a', 'https://[::1]/a',
     'http://books.example.org/books', 'https://books.example.org/books?api_key=secret',
@@ -681,6 +696,10 @@ test('OpenAPI uses documented required parameter examples and rejects missing/ke
     '/paid': { get: { security: [{ key: [] }] } }, '/health': { get: {} },
   } }
   assert.deepEqual(specificationEndpoints(JSON.stringify(spec), item.docs), ['https://books.example.org/v1/books/7?language=en'])
+})
+test('OpenAPI without servers inherits the specification directory', () => {
+  const spec = { openapi: '3.1.0', paths: { '/books': { get: {} } } }
+  assert.deepEqual(specificationEndpoints(JSON.stringify(spec), 'https://books.example.org/api/openapi.json'), ['https://books.example.org/api/books'])
 })
 test('Postman is documentation: only concrete public GET requests are resolved', () => {
   const spec = { info: { _postman_id: 'fixture' }, variable: [{ key: 'baseUrl', value: 'https://books.example.org' }], item: [

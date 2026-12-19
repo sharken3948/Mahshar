@@ -13,14 +13,14 @@ function formatWhen(value: string): string {
 
 export default function DashboardPage() {
   const { formatUsdc } = useProductPreferences()
-  const { isConnected, myApis, sellerEarnings, gatewayStats, walletUsdcRaw, walletUsdcStatus, walletUsdcLoading, withdrawingRaw, callGroups, sellCallGroups, solanaConnected, solanaBalance } = useDashboardWorkspace()
-  const activeApis = myApis.filter(api => api.is_active)
+  const { isConnected, myApis, sellerEarnings, sellerListingCount, activeSellerListingCount, marketplaceStatus, marketplaceError, retryMarketplaceData, gatewayStats, walletUsdcRaw, walletUsdcStatus, walletUsdcLoading, withdrawingRaw, callGroups, sellCallGroups, solanaConnected, solanaBalance } = useDashboardWorkspace()
   const recentBuys = [...callGroups].sort((a, b) => b.lastCalled.localeCompare(a.lastCalled)).slice(0, 3)
   const recentSells = [...sellCallGroups].sort((a, b) => b.lastCalled.localeCompare(a.lastCalled)).slice(0, 3)
   const pendingWithdrawal = withdrawingRaw != null && withdrawingRaw > BigInt(0)
   const reservedEarnings = (sellerEarnings?.in_flight_withdrawals ?? 0) > 0
   const solanaIssue = solanaBalance.error
   const solanaReady = solanaConnected && !solanaBalance.isLoading && !solanaIssue
+  const marketplaceReady = marketplaceStatus === 'loaded' || marketplaceStatus === 'degraded' || marketplaceStatus === 'stale'
 
   return (
     <div className={styles.content}>
@@ -38,34 +38,36 @@ export default function DashboardPage() {
         </section>
       ) : (
         <>
+          {marketplaceStatus === 'loading' && <p className="mb-6 rounded-xl bg-slate-50 p-4 text-sm text-slate-600" role="status">Loading marketplace data… Wallet and bridge balances will continue independently.</p>}
+          {(marketplaceStatus === 'unavailable' || marketplaceStatus === 'degraded' || marketplaceStatus === 'stale') && <section className="mb-6 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900" role="status"><p>{marketplaceError ?? 'Some marketplace data is temporarily unavailable.'}</p><button type="button" className="mt-2 font-semibold underline" onClick={() => { void retryMarketplaceData() }}>Retry marketplace data</button></section>}
           <div className="mb-8 grid min-w-0 gap-5 lg:grid-cols-4">
             <SummaryCard href="/dashboard/wallet" title="Wallet USDC" subtitle={walletUsdcStatus === 'stale' ? 'Last known Arc balance · refreshing.' : walletUsdcStatus === 'unknown' ? walletUsdcLoading ? 'Checking Arc balance…' : 'Balance temporarily unavailable.' : 'Your USDC held on Arc.'} icon="wallet" tone="blue" value={walletUsdcRaw != null ? formatUsdc(walletUsdcRaw, true) : '—'} detail="Open Wallet" />
             <SummaryCard href="/dashboard/wallet" title="Mahshar Balance" subtitle="Available for paid APIs." icon="balance" tone="pink" value={gatewayStats ? formatUsdc(gatewayStats.gatewayAvailable) : '—'} detail="Open Wallet" />
             <SummaryCard href="/dashboard/earnings" title="Seller Earnings" subtitle="Available seller share." icon="earnings" tone="green" value={sellerEarnings ? formatUsdc(sellerEarnings.withdrawable_balance) : '—'} detail="Open Earnings" />
-            <SummaryCard href="/dashboard/apis" title="Active APIs" subtitle="Services currently available." icon="apis" tone="purple" value={String(activeApis.length)} detail="Open APIs" suffix={'of ' + myApis.length} unit={null} />
+            <SummaryCard href="/dashboard/apis" title="Active APIs" subtitle="Services currently available." icon="apis" tone="purple" value={marketplaceReady ? String(activeSellerListingCount) : '—'} detail="Open APIs" suffix={marketplaceReady ? 'of ' + sellerListingCount : undefined} unit={null} />
           </div>
 
-          {(pendingWithdrawal || reservedEarnings || myApis.length === 0 || activeApis.length !== myApis.length || solanaIssue || !solanaReady) && (
+          {(marketplaceReady && (pendingWithdrawal || reservedEarnings || sellerListingCount === 0 || activeSellerListingCount !== sellerListingCount) || solanaIssue || !solanaReady) && (
             <section className="mb-8 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
               <h2 className="text-lg font-bold text-[#0D0D0D]">Important status</h2>
               <p className="mt-1 text-sm text-slate-500">Items that may need your attention.</p>
               <div className="mt-4 grid gap-3 md:grid-cols-2">
                 {pendingWithdrawal && <Link href="/dashboard/wallet" className="rounded-xl bg-blue-50 p-4 text-sm text-[#2467B5]">Pending trustless withdrawal: {formatUsdc(withdrawingRaw, true)} USDC. Review its release status in Wallet.</Link>}
                 {reservedEarnings && <Link href="/dashboard/earnings" className="rounded-xl bg-emerald-50 p-4 text-sm text-[#198254]">{formatUsdc(sellerEarnings?.in_flight_withdrawals ?? 0)} USDC is deducted or reserved by non-expired withdrawal records. Review Earnings for details.</Link>}
-                {myApis.length === 0 ? <Link href="/dashboard/apis" className="rounded-xl bg-slate-50 p-4 text-sm text-slate-600">You have not listed an API yet. Open APIs to manage your services.</Link> : activeApis.length !== myApis.length ? <Link href="/dashboard/apis" className="rounded-xl bg-slate-50 p-4 text-sm text-slate-600">Some APIs are inactive. Open APIs to review service status.</Link> : null}
+                {sellerListingCount === 0 ? <Link href="/dashboard/apis" className="rounded-xl bg-slate-50 p-4 text-sm text-slate-600">You have not listed an API yet. Open APIs to manage your services.</Link> : activeSellerListingCount !== sellerListingCount ? <Link href="/dashboard/apis" className="rounded-xl bg-slate-50 p-4 text-sm text-slate-600">Some APIs are inactive. Open APIs to review service status.</Link> : null}
                 {solanaIssue ? <Link href="/dashboard/solana" className="rounded-xl bg-red-50 p-4 text-sm text-red-700">Solana source balance information is unavailable. Open Solana to Arc to review the RPC error.</Link> : !solanaReady ? <Link href="/dashboard/solana" className="rounded-xl bg-violet-50 p-4 text-sm text-violet-700">No Solana source wallet is available in this overview. Open Solana to Arc to connect or review it.</Link> : null}
               </div>
             </section>
           )}
 
           <div className={styles.cards}>
-            <ActivityPreview title="Recent buys" description="Your latest paid API activity." href="/dashboard/apis" linkLabel="Open APIs" empty="No recent API purchases." groups={recentBuys} buyer />
-            <ActivityPreview title="Recent sells" description="Latest calls to your listed APIs." href="/dashboard/earnings" linkLabel="Open Earnings" empty="No recent calls to your listed APIs." groups={recentSells} />
+            <ActivityPreview title="Recent buys" description="Your latest paid API activity." href="/dashboard/apis" linkLabel="Open APIs" empty="No recent API purchases." groups={recentBuys} buyer unavailable={!marketplaceReady} />
+            <ActivityPreview title="Recent sells" description="Latest calls to your listed APIs." href="/dashboard/earnings" linkLabel="Open Earnings" empty="No recent calls to your listed APIs." groups={recentSells} unavailable={!marketplaceReady} />
           </div>
 
           <section className={styles.card}>
             <div className={styles.sectionHeading}><div><h2>My listed APIs</h2><p>A compact view of your services.</p></div><Link href="/dashboard/apis" className={styles.listLink}>Manage APIs</Link></div>
-            {myApis.length === 0 ? <p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-500">No APIs listed yet.</p> : (
+            {!marketplaceReady ? <p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-500">Marketplace data is unavailable. Retry to load your APIs.</p> : sellerListingCount === 0 ? <p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-500">No APIs listed yet.</p> : (
               <div className="overflow-x-auto">
                 <table className={`${styles.listedApisTable} w-full text-left text-sm`}>
                   <caption className="sr-only">Preview of listed APIs</caption>
@@ -100,20 +102,21 @@ function SummaryCard({ href, title, subtitle, icon, tone, value, detail, suffix,
   return <Link href={href} className={`${styles.card} ${styles.summaryCard}`}><DashboardCardHeader title={title} subtitle={subtitle} icon={icon} tone={tone} /><div className={styles.balanceValue}>{value}{unit === 'USDC' ? <UsdcUnit /> : <span className={styles.countSuffix}>{suffix}</span>}</div><p className="text-xs text-slate-500">{detail}</p></Link>
 }
 
-function ActivityPreview({ title, description, href, linkLabel, empty, groups, buyer = false }: {
+function ActivityPreview({ title, description, href, linkLabel, empty, groups, buyer = false, unavailable = false }: {
   title: string
   description: string
   href: string
   linkLabel: string
   empty: string
   buyer?: boolean
+  unavailable?: boolean
   groups: Array<{ apiId?: string; api_id?: string; name?: string; api_name?: string; count: number; successRate: number; lastCalled: string; spent?: number }>
 }) {
   const { formatUsdc } = useProductPreferences()
   return (
     <section className={styles.card}>
       <div className={styles.sectionHeading}><div><h2>{title}</h2><p>{description}</p></div><Link href={href} className={styles.listLink}>{linkLabel}</Link></div>
-      {groups.length === 0 ? <p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-500">{empty}</p> : (
+      {unavailable ? <p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-500">Activity is temporarily unavailable.</p> : groups.length === 0 ? <p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-500">{empty}</p> : (
         <div className="divide-y divide-slate-100">{groups.map(group => {
           const name = group.name ?? group.api_name ?? 'Unknown'
           const id = group.apiId ?? group.api_id ?? name

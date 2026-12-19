@@ -23,13 +23,13 @@
     "@supabase/ssr": "^0.12.0",
     "@supabase/supabase-js": "^2.108.2",
     "@tanstack/react-query": "^5.101.0",
-    "@x402/core": "^2.15.0",
-    "@x402/evm": "^2.15.0",
+    "@x402/core": "2.31.0",
+    "@x402/evm": "2.31.0",
     "clsx": "^2.1.1",
     "dotenv": "^17.4.2",
     "groq": "^5.31.1",
     "groq-sdk": "^1.2.1",
-    "next": "^16.3.5",
+    "next": "16.4.1",
     "react": "19.2.4",
     "react-dom": "19.2.4",
     "tailwind-merge": "^3.6.0",
@@ -37,9 +37,9 @@
     "tsx": "^4.22.4",
     "viem": "^2.52.2",
     "wagmi": "^2.19.5",
-    "workflow": "5.0.0",
+    "workflow": "5.5.0",
     "yaml": "2.9.1",
-    "zod": "4.5.4"
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",

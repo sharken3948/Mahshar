@@ -1,3 +1,30 @@
+import { createHash, randomUUID } from 'node:crypto'
+import { MemoryPurchaseJournal, type PurchaseJournal, type PurchaseIdentity, type PurchaseRecord } from './mahshar-agent-journal.mjs'
+
+// Kept as an export for existing example imports; storage now requires an exact identity.
+export { MemoryPurchaseJournal as MemoryCapabilityStore }
+export type { PurchaseJournal, PurchaseIdentity, PurchaseRecord }
+const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
+const safeId = (value: unknown): value is string => typeof value === 'string' && /^[\w-]{1,128}$/.test(value)
+
+function capabilityPurchase(token: unknown, apiId: string, wallet: string) {
+  if (typeof token !== 'string' || token.length > 2048 || !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token)) throw Error('invalid_purchase_capability')
+  // Scope consistency only. The existing server remains the cryptographic verifier.
+  const claims = JSON.parse(Buffer.from(token.split('.')[0], 'base64url').toString('utf8'))
+  if (claims.version !== 1 || claims.apiId !== apiId || claims.buyerWallet !== wallet.toLowerCase() || !safeId(claims.purchaseId)) {
+    throw Error('invalid_purchase_capability')
+  }
+  return claims.purchaseId as string
+}
+
+export class AgentPurchaseError extends Error {
+  constructor(readonly journalId: string, beforeSubmission = false) {
+    super(beforeSubmission ? 'Purchase journal unavailable; payment was not submitted.'
+      : 'Purchase outcome requires review. Use exact capability recovery if retained; do not make another payment or automatically repeat execution.')
+    this.name = 'AgentPurchaseError'
+  }
+}
+
 export type PublicAgentListing = {
   id: string
   name: string
@@ -23,11 +50,6 @@ export type AgentSigner = {
   }): Promise<`0x${string}`>
 }
 
-export interface CapabilityStore {
-  get(wallet: string, apiId: string): Promise<string | null>
-  set(wallet: string, apiId: string, capability: string): Promise<void>
-}
-
 type PaymentRequirement = {
   scheme: string
   network: string
@@ -44,13 +66,6 @@ type PaymentRequired = {
   accepts: PaymentRequirement[]
 }
 
-export class MemoryCapabilityStore implements CapabilityStore {
-  private values = new Map<string, string>()
-  private key(wallet: string, apiId: string) { return `${wallet.toLowerCase()}:${apiId}` }
-  async get(wallet: string, apiId: string) { return this.values.get(this.key(wallet, apiId)) ?? null }
-  async set(wallet: string, apiId: string, capability: string) { this.values.set(this.key(wallet, apiId), capability) }
-}
-
 export class MahsharPublicAgent {
   private paymentRecipient: string | null = null
   private paymentDomain: { name: string; version: string; verifyingContract: string } | null = null
@@ -58,7 +73,7 @@ export class MahsharPublicAgent {
   constructor(
     readonly baseUrl: string,
     readonly signer: AgentSigner,
-    readonly capabilities: CapabilityStore,
+    readonly journal: PurchaseJournal,
     readonly fetcher: typeof fetch = fetch,
     readonly maxListingPriceUsdc = 0.001,
   ) {
@@ -188,40 +203,89 @@ export class MahsharPublicAgent {
   async execute(listing: PublicAgentListing, options: { body?: unknown; path?: string } = {}) {
     if (listing.price_per_call_usdc > this.maxListingPriceUsdc) throw new Error('Listing exceeds live-test ceiling')
     const request = this.buildRequest(listing, options)
+    const journalId = randomUUID()
+    // Validate existing state before signing; save revalidates it under the writer lock.
+    try {
+      if (await this.journal.get(new URL(this.baseUrl).origin, this.signer.address, listing.id, { journalId })) {
+        throw Error('journal_identity_exists')
+      }
+    } catch { throw new AgentPurchaseError(journalId, true) }
     const { challenge, accepted } = await this.probe(request)
-    const paymentSignature = await this.paymentSignature(challenge, accepted)
+    let paymentSignature: string
+    try { paymentSignature = await this.paymentSignature(challenge, accepted) }
+    catch { throw new Error('Payment authorization failed; payment was not submitted.') }
+    const authorization = JSON.parse(Buffer.from(paymentSignature, 'base64').toString('utf8')).payload.authorization
+    let record: PurchaseRecord = {
+      version: 1, journalId, origin: new URL(this.baseUrl).origin,
+      wallet: this.signer.address.toLowerCase(), apiId: listing.id, createdAt: new Date().toISOString(),
+      authorizationIdentity: hash(paymentSignature),
+      requestFingerprint: hash([request.url, request.init.method, request.init.body ?? null]),
+      payment: { network: accepted.network, amountAtomic: accepted.amount, nonce: authorization.nonce,
+        validAfter: authorization.validAfter, validBefore: authorization.validBefore, asset: accepted.asset,
+        payTo: accepted.payTo, domain: { name: accepted.extra.name, version: accepted.extra.version,
+          verifyingContract: accepted.extra.verifyingContract } },
+      state: 'submitting',
+    }
+    try { await this.journal.save(record) }
+    catch { throw new AgentPurchaseError(record.journalId, true) }
     const headers = new Headers(request.init.headers); headers.set('Payment-Signature', paymentSignature)
-    const paid = await this.fetcher(request.url, { ...request.init, headers })
-    const paymentResponse = paid.headers.get('payment-response')
-    if (!paymentResponse) throw new Error('Paid response omitted PAYMENT-RESPONSE')
-    const settlement = JSON.parse(Buffer.from(paymentResponse, 'base64').toString('utf8')) as { success?: boolean; network?: string; transaction?: string }
-    if (settlement.success !== true || settlement.network !== 'eip155:5042') throw new Error('Invalid settlement response')
-    const data = await paid.json() as Record<string, unknown>
-    const capability = data.purchase_access_token
-    if (typeof capability !== 'string' || !capability) throw new Error('Paid response omitted purchase capability')
-    await this.capabilities.set(this.signer.address, listing.id, capability)
-    return { request, paymentSignature, response: paid, data, settlement }
+    try {
+      const paid = await this.fetcher(request.url, { ...request.init, headers })
+      record = { ...record, httpStatus: paid.status }
+      let settlement: { success?: boolean; network?: string; transaction?: string; payer?: string } | undefined
+      try {
+        settlement = JSON.parse(Buffer.from(paid.headers.get('payment-response') ?? '', 'base64').toString('utf8'))
+        if (settlement?.success !== true || settlement.network !== accepted.network
+          || settlement.payer?.toLowerCase() !== record.wallet || typeof settlement.transaction !== 'string') settlement = undefined
+      } catch { settlement = undefined }
+      if (settlement) record = { ...record, settlementReference: settlement.transaction }
+      const data = await paid.json() as Record<string, unknown>
+      const purchaseId = capabilityPurchase(data.purchase_access_token, listing.id, record.wallet)
+      if (!safeId(data.attemptId) || data.purchaseId !== undefined && data.purchaseId !== purchaseId) throw Error('invalid_purchase_identity')
+      record = { ...record, purchaseId, attemptId: data.attemptId,
+        purchaseAccessToken: data.purchase_access_token as string,
+        ...(Object.hasOwn(data, 'response') && { responseFingerprint: hash(data.response) }),
+        ...(typeof data.delivery_state === 'string' && { deliveryState: data.delivery_state }),
+        state: settlement ? 'recorded' : 'uncertain' }
+      // Retain a scoped capability even when optional acknowledgement validation fails.
+      await this.journal.save(record)
+      if (!settlement) throw Error('invalid_settlement_acknowledgement')
+      return { request, paymentSignature, response: paid, data, settlement, journalId: record.journalId }
+    } catch {
+      record = { ...record, state: 'uncertain' }
+      await this.journal.save(record).catch(() => undefined)
+      throw new AgentPurchaseError(record.journalId)
+    }
   }
 
-  async retrieve(listing: PublicAgentListing) {
-    const capability = await this.capabilities.get(this.signer.address, listing.id)
-    if (!capability) throw new Error('No persisted purchase capability')
-    const url = new URL('/api/calls/last-response', this.baseUrl)
-    url.searchParams.set('api_id', listing.id); url.searchParams.set('buyer_wallet', this.signer.address)
-    const response = await this.fetcher(url, { headers: { 'x-mahshar-purchase-access': capability } })
-    if (!response.ok) throw new Error(`Purchase retrieval failed (${response.status})`)
-    return response.json()
+  async retrieve(listing: PublicAgentListing, identity: PurchaseIdentity) {
+    let record: PurchaseRecord | null
+    try { record = await this.journal.get(new URL(this.baseUrl).origin, this.signer.address, listing.id, identity) }
+    catch { throw new Error('Exact purchase journal lookup failed; no request was sent.') }
+    const capability = record?.purchaseAccessToken
+    if (!record || !capability) throw new Error('No capability retained for this exact purchase; manual review required. Do not make another payment.')
+    try {
+      if (capabilityPurchase(capability, listing.id, this.signer.address) !== record.purchaseId) throw Error('purchase_scope_mismatch')
+      const url = new URL('/api/calls/last-response', this.baseUrl)
+      url.searchParams.set('api_id', listing.id); url.searchParams.set('buyer_wallet', this.signer.address)
+      const response = await this.fetcher(url, { headers: { 'x-mahshar-purchase-access': capability } })
+      if (!response.ok) throw new Error(`Purchase retrieval failed (${response.status})`)
+      return await response.json()
+    } catch { throw new Error('Exact purchased-response recovery failed; retry recovery only. Do not make another payment or repeat execution.') }
   }
 
   async replay(execution: Awaited<ReturnType<MahsharPublicAgent['execute']>>) {
-    const headers = new Headers(execution.request.init.headers); headers.set('Payment-Signature', execution.paymentSignature)
-    const response = await this.fetcher(execution.request.url, { ...execution.request.init, headers })
-    const paymentResponse = response.headers.get('payment-response')
-    if (!paymentResponse) throw new Error('Replay omitted PAYMENT-RESPONSE')
-    const settlement = JSON.parse(Buffer.from(paymentResponse, 'base64').toString('utf8')) as { transaction?: string }
-    if (settlement.transaction !== execution.settlement.transaction) throw new Error('Replay changed settlement identity')
-    const data = await response.json() as Record<string, unknown>
-    if (data.attemptId !== execution.data.attemptId) throw new Error('Replay changed settlement attempt')
-    return { response, data, settlement }
+    // Existing deliberate test utility only; journal/recovery paths never invoke it.
+    try {
+      const headers = new Headers(execution.request.init.headers); headers.set('Payment-Signature', execution.paymentSignature)
+      const response = await this.fetcher(execution.request.url, { ...execution.request.init, headers })
+      const paymentResponse = response.headers.get('payment-response')
+      if (!paymentResponse) throw new Error('Replay omitted PAYMENT-RESPONSE')
+      const settlement = JSON.parse(Buffer.from(paymentResponse, 'base64').toString('utf8')) as { transaction?: string }
+      if (settlement.transaction !== execution.settlement.transaction) throw new Error('Replay changed settlement identity')
+      const data = await response.json() as Record<string, unknown>
+      if (data.attemptId !== execution.data.attemptId) throw new Error('Replay changed settlement attempt')
+      return { response, data, settlement }
+    } catch { throw new Error('Explicit replay failed; no automatic retry was attempted.') }
   }
 }

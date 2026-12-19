@@ -1,6 +1,5 @@
 import { execFileSync } from 'node:child_process'
 import { createServiceClient as sessions } from '../marketplace/fixtures'
-import { currentBulkAttempt } from '../../src/lib/free-api-worker/bulk-attempt'
 
 export const boundary = { sleep: null as null | ((date: Date) => Promise<void>), starts: 0, failStart: false,
   queries: [] as Array<{ table: string; columns: string; offset: number; rows: number; head: boolean; responseBytes: number }>,
@@ -13,11 +12,6 @@ export async function start(workflow?: (generation: string) => Promise<unknown>,
 const quote = (value: unknown) => value === null ? 'NULL' : typeof value === 'boolean' ? String(value)
   : "'" + (typeof value === 'string' ? value : JSON.stringify(value)).replace(/'/g, "''") + "'"
 export function sql(query: string) {
-  const attempt = currentBulkAttempt()
-  if (attempt) {
-    const headers = { 'x-mahshar-bulk-attempt': JSON.stringify({ batch: attempt.batch, candidate: attempt.candidate, token: attempt.token }) }
-    query = `BEGIN; SET LOCAL request.headers=${quote(headers)}; ${query}; COMMIT;`
-  }
   const socket = process.env.FREE_WORKER_TEST_SOCKET, binary = process.env.FREE_WORKER_TEST_PSQL
   if (!socket?.startsWith('/tmp/mahshar-worker-replacement-') || !binary?.endsWith('/psql')) throw new Error('Disposable PostgreSQL configuration required')
   return execFileSync(binary, ['-XqAt', '-v', 'ON_ERROR_STOP=1', '-h', socket, '-p', '55476', '-U', 'worker_test', '-d', 'postgres'],
@@ -96,14 +90,14 @@ export function createServiceClient() {
   return {
     from: (table: string) => table.startsWith('free_worker_') ? new Query(table) : sessionDB.from(table),
     rpc: async (name: string, args: Record<string, unknown>) => {
-      if (!/^free_worker_(?:admit|control|claim|save|finish|release|import|remove|checkpoint|discovery_save|failed_(?:move|begin|finish)|bulk_(?:read|create|claim|checkpoint|finish|retry|pause|resume))$/.test(name)) throw new Error('Non-Worker RPC denied')
+      if (!/^free_worker_(?:admit|control|claim|save|finish|release|import|remove|checkpoint|discovery_save)$/.test(name)) throw new Error('Non-Worker RPC denied')
       try {
         const values = Object.entries(args).map(([key, value]) => `${key}=>${key === 'p_ids' ? 'ARRAY[' + (value as string[]).map(quote).join(',') + ']::text[]' : quote(value)}`).join(',')
         const call = `public.${name}(${values})`
         const query = name === 'free_worker_claim' ? `SELECT coalesce(json_agg(t),'[]') FROM ${call} t` : `SELECT to_json(${call})`
         const result = sql(query)
         return { data: result ? JSON.parse(result) : null, error: null }
-      } catch (error) { if (name.startsWith('free_worker_bulk_')) console.error('Isolated bulk RPC failed:', String((error as { stderr?: unknown }).stderr ?? error)); return { data: null, error: { code: 'XX000', message: name.startsWith('free_worker_failed_') || name.startsWith('free_worker_bulk_') ? String((error as { stderr?: unknown }).stderr ?? error) : String((error as { stderr?: unknown }).stderr ?? error).includes('already_running') ? 'already_running' : String((error as { stderr?: unknown }).stderr ?? error).includes('work_in_flight') ? 'work_in_flight' : 'worker_storage_unavailable' } } }
+      } catch (error) { return { data: null, error: { code: 'XX000', message: String((error as { stderr?: unknown }).stderr ?? error).includes('already_running') ? 'already_running' : String((error as { stderr?: unknown }).stderr ?? error).includes('work_in_flight') ? 'work_in_flight' : 'worker_storage_unavailable' } } }
     },
   }
 }

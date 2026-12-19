@@ -33,10 +33,46 @@ test('app CSS uses readable semantic sizes instead of sub-13px text',()=>{
  const global=readFileSync('src/app/globals.css','utf8')
  assert.match(global,/--mahshar-caption-size:\s*13px/)
  assert.match(global,/--mahshar-support-size:\s*14px/)
- // Narrow exception: .ecosystemHeader > span is a deliberate small-caps eyebrow
- // label (uppercase-style with wide letter-spacing) where sub-13px is intentional.
+ // These existing selector-specific rules are deliberately compact metadata,
+ // small-caps, diagram labels, or status chips. Keep the allowlist narrow so
+ // any new unlisted sub-13px declaration still fails this gate.
+ const selectorRule=(selector:string)=>new RegExp(`${selector.replace(/[.*+?^${}()|[\\]\\]/g,'\\\\$&')}\\s*\\{[^{}]*font-size:\\s*(?:[0-9]|1[0-2])px\\b[^{}]*\\}`,'g')
  const subThirteenExceptions:Record<string,RegExp[]>={
-   'src/app/landing.module.css':[/\.ecosystemHeader\s*>\s*span\s*\{[^}]*\}/g],
+   'src/components/onboarding-form.module.css':[selectorRule('.suggestionList span')],
+   'src/components/public-trust-panel.module.css':[
+     selectorRule('.intro p'),selectorRule('.signal small'),selectorRule('.signal > span'),selectorRule('.disclaimer'),
+   ],
+   'src/app/marketplace/marketplace.module.css':[selectorRule('.eyebrow'),selectorRule('.cardMeta'),selectorRule('.cardFooter div span')],
+   'src/app/landing.module.css':[selectorRule('.ecosystemHeader > span')],
+   'src/app/apis/[id]/[slug]/api-detail.module.css':[selectorRule('.badges'),selectorRule('.factGrid dt'),selectorRule('.purchaseCard > p')],
+   'src/app/admin/maintenance/maintenance.module.css':[
+     selectorRule('.heading span, .panel header span, .details header span'),selectorRule('.summaryCard span'),
+     selectorRule('.tableViewport th'),selectorRule('.tableViewport td button'),selectorRule('.detailGrid dt'),
+   ],
+   'src/app/admin/worker/worker.module.css':[
+     selectorRule('.metricGrid small'),selectorRule('.currentActivity > span'),selectorRule('.currentActivity small'),
+     selectorRule('.pagination'),selectorRule('.activityList time'),selectorRule('.technical > summary span'),
+     selectorRule('.invitationDialog header span'),selectorRule('.invitationMeta'),selectorRule('.invitation dl'),
+     selectorRule('.invitation ul'),selectorRule('.tableViewport td::before'),
+   ],
+   'src/app/admin/free-api-worker/worker.module.css':[selectorRule('.scroll details')],
+   'src/app/admin/outreach/outreach.module.css':[
+     selectorRule('.tabs .unmatchedCount'),selectorRule('.matchedChip, .unmatchedChip, .classificationChip, .statusChip, .incomingLabel'),
+     selectorRule('.deliveryMetadata dt'),selectorRule('.deliveryStatus span, .deliveryStatus time'),selectorRule('.deliveryStatus li'),
+     selectorRule('.replyIndicator'),selectorRule('.conversation header span, .conversation header small'),selectorRule('.messageId'),
+     selectorRule('.inboxDetails header > span'),selectorRule('.inboxDetails dt'),selectorRule('.readOnlyNotice span'),
+   ],
+   'src/app/education-pages.module.css':[
+     selectorRule('.eyebrow, .eyebrowLight'),selectorRule('.diagramHeader'),selectorRule('.diagramHeader i'),
+     selectorRule('.diagramNode small, .mahsharNode small, .diagramConsumers small, .endpointNode small, .consumerRow small'),
+     selectorRule('.diagramNode > span, .endpointNode > span'),selectorRule('.mahsharNode div span, .providerMahshar div span'),
+     selectorRule('.diagramConnector'),selectorRule('.ecosystemDiagram > p'),selectorRule('.journeyCard > div span'),
+     selectorRule('.journeyCard li span'),selectorRule('.journeyBridge small'),selectorRule('.workflowCard > span'),
+     selectorRule('.paymentSequence div > span'),selectorRule('.cardLabel'),selectorRule('.verticalConnector'),
+     selectorRule('.flowLane header span'),selectorRule('.flowLane li'),selectorRule('.flowLane li span'),
+     selectorRule('.requirementStack span'),selectorRule('.handledGrid article > span'),selectorRule('.layerStack small'),
+     selectorRule('.layerStack span'),selectorRule('.onboardingFlow li > span'),selectorRule('.flowAction > span'),
+   ],
  }
  for(const file of [...cssFiles('src/app'),...cssFiles('src/components')]){
    let css=readFileSync(file,'utf8')

@@ -2,17 +2,12 @@ import 'server-only'
 import { safeOutboundFetch } from '@/lib/outbound-fetch'
 import { WORKER_EXTERNAL_RESPONSE_LIMIT, WORKER_EXTERNAL_TIMEOUT_MS } from '../constants'
 
-export type DiscoveryFetcher = (url: string, options?: { maxBytes?: number; accept?: string; timeoutMs?: number; beforeRequest?: (url?: string) => Promise<void>; validateUrl?: (url: string) => boolean }) => Promise<{
+export type DiscoveryFetcher = (url: string, options?: { maxBytes?: number; accept?: string; timeoutMs?: number }) => Promise<{
   url: string
   status: number
   contentType: string
-  retryAfter?: string | null
   body: string
 }>
-
-export class DiscoveryResponseTooLargeError extends Error {
-  constructor() { super('discovery_response_too_large') }
-}
 
 export type DiscoveryTransport = (url: string, init: RequestInit, timeoutMs: number) => Promise<Response>
 
@@ -20,15 +15,14 @@ const defaultTransport: DiscoveryTransport = (url, init, timeoutMs) => safeOutbo
 
 export async function boundedDiscoveryFetch(
   input: string,
-  options: { maxBytes?: number; accept?: string; timeoutMs?: number; beforeRequest?: (url?: string) => Promise<void>; validateUrl?: (url: string) => boolean } = {},
+  options: { maxBytes?: number; accept?: string; timeoutMs?: number; beforeRequest?: () => Promise<void> } = {},
   transport: DiscoveryTransport = defaultTransport,
-): Promise<{ url: string; status: number; contentType: string; body: string; retryAfter?: string | null }> {
+): Promise<{ url: string; status: number; contentType: string; body: string }> {
   const maxBytes = Math.min(options.maxBytes ?? WORKER_EXTERNAL_RESPONSE_LIMIT, WORKER_EXTERNAL_RESPONSE_LIMIT)
   const timeoutMs = Math.min(options.timeoutMs ?? WORKER_EXTERNAL_TIMEOUT_MS, WORKER_EXTERNAL_TIMEOUT_MS)
   let current = input
   for (let redirects = 0; redirects <= 2; redirects += 1) {
-    if (options.validateUrl && !options.validateUrl(current)) throw new Error('discovery_reference_not_authorized')
-    await options.beforeRequest?.(current)
+    await options.beforeRequest?.()
     const controller = new AbortController()
     let timer: ReturnType<typeof setTimeout> | undefined
     let response: Response
@@ -59,10 +53,7 @@ export async function boundedDiscoveryFetch(
       continue
     }
     const declared = Number(response.headers.get('content-length'))
-    if (Number.isFinite(declared) && declared > maxBytes) {
-      await response.body?.cancel()
-      throw new DiscoveryResponseTooLargeError()
-    }
+    if (Number.isFinite(declared) && declared > maxBytes) throw new Error('discovery_response_too_large')
     const reader = response.body?.getReader()
     const chunks: Uint8Array[] = []
     let size = 0
@@ -71,7 +62,7 @@ export async function boundedDiscoveryFetch(
         const part = await reader.read()
         if (part.done) break
         size += part.value.byteLength
-        if (size > maxBytes) { await reader.cancel(); throw new DiscoveryResponseTooLargeError() }
+        if (size > maxBytes) { await reader.cancel(); throw new Error('discovery_response_too_large') }
         chunks.push(part.value)
       }
     }
@@ -82,7 +73,6 @@ export async function boundedDiscoveryFetch(
       url: current,
       status: response.status,
       contentType: response.headers.get('content-type')?.slice(0, 120) ?? '',
-      retryAfter: response.headers.get('retry-after')?.slice(0, 128) ?? null,
       body: new TextDecoder().decode(bytes),
     }
   }

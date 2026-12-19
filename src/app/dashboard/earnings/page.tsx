@@ -28,7 +28,7 @@ export default function EarningsDashboardPage() {
   const { formatUsdc } = useProductPreferences()
   const { request: authorizedFetch } = useMarketplaceSession()
   const {
-    address, isConnected, sellerEarnings, myApis, sellCallGroups,
+    address, isConnected, sellerEarnings, myApis, sellCallGroups, marketplaceStatus, marketplaceError, retryMarketplaceData,
     earningsWithdrawAmount, setEarningsWithdrawAmount, earningsWithdrawStep,
     earningsWithdrawError, earningsWithdrawResult, pendingWithdrawalRecovery, withdrawalRecoveryMessage,
     handleWithdrawEarnings, handleCheckWithdrawalStatus,
@@ -88,6 +88,8 @@ export default function EarningsDashboardPage() {
         </div>
       ) : (
         <>
+          {(marketplaceStatus === 'unavailable' || marketplaceStatus === 'degraded' || marketplaceStatus === 'stale') && <div className="mb-6 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900" role="status"><p>{marketplaceError ?? 'Some earnings data is temporarily unavailable.'}</p><button type="button" className="mt-2 font-semibold underline" onClick={() => { void retryMarketplaceData() }}>Retry earnings data</button></div>}
+          {marketplaceStatus === 'loading' && <p className="mb-6 rounded-xl bg-slate-50 p-4 text-sm text-slate-600" role="status">Loading earnings data…</p>}
           <div className="mb-8 grid min-w-0 gap-5 lg:grid-cols-3">
             <section className={styles.card}>
               <p className="text-sm font-semibold text-[#198254]">Withdrawable Earnings</p>
@@ -169,7 +171,9 @@ export default function EarningsDashboardPage() {
             <section className={styles.card}>
               <DashboardCardHeader title="Buyer payments by API" subtitle="Gross buyer payments for purchases of your services." icon="apis" tone="green" />
               <p className="mb-4 text-xs text-slate-500">All amounts are in USDC. Buyer payments are gross purchase totals, including the buyer platform fee. Calls counts purchases; success rate reflects the existing seller call records. Price/call is the current listed base price.</p>
-              {!sellerEarnings ? (
+              {!sellerEarnings && marketplaceStatus === 'unavailable' ? (
+                <p className="text-sm text-amber-700">Earnings data is unavailable. Retry above.</p>
+              ) : !sellerEarnings ? (
                 <p className="text-sm text-slate-500">Earnings data is not available yet.</p>
               ) : sellerEarnings.earnings_by_api.length === 0 ? (
                 <p className="text-sm text-slate-500">No API buyer payments to display yet.</p>

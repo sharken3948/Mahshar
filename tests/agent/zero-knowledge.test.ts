@@ -56,7 +56,10 @@ test('zero-knowledge client discovers, pays GET and envelope, persists access, a
       settlements++
       record = { attemptId: `00000000-0000-4000-8000-${String(settlements).padStart(12, '0')}`, transaction: `tx-${settlements}`, failure }
       paid.set(paymentSignature, record)
-      const capability = `capability-${settlements}`; capabilities.add(capability)
+      const apiId = envelope.api_id ?? url.pathname.split('/').pop()
+      const capability = Buffer.from(JSON.stringify({ version: 1, apiId, buyerWallet: wallet,
+        purchaseId: `purchase-${settlements}` })).toString('base64url') + '.synthetic'
+      capabilities.add(capability)
       return Response.json({ response: failure ? { error: 'controlled' } : { fixture: true }, payment: 'ACCOUNTING_COMPLETE',
         delivery_state: failure ? 'FAILED_FINAL' : 'SUCCEEDED', attemptId: record.attemptId, purchase_access_token: capability }, {
         status: failure ? 500 : 200,
@@ -73,7 +76,7 @@ test('zero-knowledge client discovers, pays GET and envelope, persists access, a
   const agent = new MahsharPublicAgent('https://mahshar.test/', signer, new MemoryCapabilityStore(), fetcher, 0.001)
   const discovered = await agent.discover()
   const getExecution = await agent.execute(agent.select(discovered.listings, 'path'))
-  assert.deepEqual(await agent.retrieve(listings[0]), { response_body: { fixture: true } })
+  assert.deepEqual(await agent.retrieve(listings[0], { journalId: getExecution.journalId }), { response_body: { fixture: true } })
   assert.equal((await agent.replay(getExecution)).data.delivery_state, 'SUCCEEDED')
 
   const putExecution = await agent.execute(agent.select(discovered.listings, 'envelope'))

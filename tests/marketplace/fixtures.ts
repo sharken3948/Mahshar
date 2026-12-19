@@ -7,15 +7,17 @@ export const alice = privateKeyToAccount(`0x${'11'.repeat(32)}`)
 export const bob = privateKeyToAccount(`0x${'22'.repeat(32)}`)
 export const origin = 'https://mahshar.xyz'
 export const state = { tables: {} as Record<string, Record<string, any>[]>, upstream: 0, settled: 0,
-  resourceAllowed: true, resourceError: false, resourceCalls: 0, resourcePruneCalls: 0, resourceReleaseCalls: 0, resourcePruneResult: 0, reads: 0,
   rateLimitError: false, rateLimitAllowed: true, failApiCallInsert: false, failApiCallRead: false, pruneCalls: 0, pruneResult: 0,
-  failListingInsert: false, urlValidationCalls: 0,
+  failListingInsert: false, urlValidationCalls: 0, queryInSizes: [] as number[],
+  dashboardRpcCalls: [] as string[], dashboardStatistics: null as Record<string, unknown> | null,
+  dashboardCallGroups: null as Record<string, unknown> | null,
+  dashboardEarningsByApi: null as Record<string, unknown> | null,
   authPruneCalls: 0, authPruneResult: { challenges: 0, sessions: 0 } }
 export function reset() {
-  state.resourceAllowed = true; state.resourceError = false; state.resourceCalls = 0; state.resourcePruneCalls = 0; state.resourceReleaseCalls = 0; state.resourcePruneResult = 0; state.reads = 0
   state.upstream = 0; state.settled = 0; state.urlValidationCalls = 0
   state.rateLimitError = false; state.rateLimitAllowed = true
   state.failApiCallInsert = false; state.failApiCallRead = false; state.failListingInsert = false
+  state.queryInSizes = []; state.dashboardRpcCalls = []; state.dashboardStatistics = null; state.dashboardCallGroups = null; state.dashboardEarningsByApi = null
   state.pruneCalls = 0; state.pruneResult = 0
   state.authPruneCalls = 0; state.authPruneResult = { challenges: 0, sessions: 0 }
   state.tables = { api_listings: [], api_calls: [], purchases: [], credit_balances: [], seller_withdrawals: [],
@@ -53,22 +55,31 @@ class Query {
     this.columns = columns; this.countMode = options?.count === 'exact'; this.head = options?.head === true; return this
   }
   eq(key: string, value: unknown) { this.predicates.push(r => {
-    if (r[key] && value && typeof r[key] === 'object') {
-      return JSON.stringify(r[key]) === (typeof value === 'string' ? value : JSON.stringify(value))
+    if (key.startsWith('api_listings.')) {
+      const listing = (state.tables.api_listings ?? []).find(candidate => candidate.id === r.api_id)
+      return listing?.[key.slice('api_listings.'.length)] === value
     }
-    return r[key] === value
+    const parts = key.split('.')
+    let candidate: unknown = r
+    for (const part of parts) candidate = candidate && typeof candidate === 'object' ? (candidate as Record<string, unknown>)[part] : undefined
+    if (candidate && value && typeof candidate === 'object') {
+      return JSON.stringify(candidate) === (typeof value === 'string' ? value : JSON.stringify(value))
+    }
+    return candidate === value
   }); return this }
   ilike(key: string, value: string) { this.predicates.push(r => String(r[key]).toLowerCase() === value.toLowerCase()); return this }
   filter(key: string, op: string, value: unknown) { return op === 'is' ? this.is(key, value) : this.eq(key, value) }
   is(key: string, value: unknown) { this.predicates.push(r => (r[key] ?? null) === value); return this }
   not(key: string, _op: string, value: unknown) { this.predicates.push(r => (r[key] ?? null) !== value); return this }
-  in(key: string, values: unknown[]) { this.predicates.push(r => values.includes(r[key])); return this }
+  in(key: string, values: unknown[]) {
+    if ((this.table === 'purchases' && key === 'api_id') || (this.table === 'api_calls' && key === 'api_id')) state.queryInSizes.push(values.length)
+    this.predicates.push(r => values.includes(r[key])); return this
+  }
   gte(key: string, value: unknown) { this.predicates.push(r => r[key] >= (value as any)); return this }
   gt(key: string, value: unknown) { this.predicates.push(r => r[key] > (value as any)); return this }
   lte(key: string, value: unknown) { this.predicates.push(r => r[key] <= (value as any)); return this }
   order(key: string, options?: { ascending?: boolean }) { this.orderBy.push({ key, ascending: options?.ascending !== false }); return this }
   limit(n: number) { this.take = n; return this }
-  abortSignal(_signal: AbortSignal) { return this }
   range(from: number, to: number) { this.skip = from; this.take = to - from + 1; return this }
   single<T = unknown>() { this.singleRow = true; return this as Query & PromiseLike<{ data: T; error: null }> }
   maybeSingle() { this.singleRow = true; return this }
@@ -76,7 +87,6 @@ class Query {
   delete() { this.mutation = { kind: 'delete' }; return this }
   insert(value: Record<string, any>) { this.mutation = { kind: 'insert', value }; return this }
   then(resolve: (value: any) => unknown) {
-    if (!this.mutation) state.reads++
     if (this.table === 'api_calls' && !this.mutation && state.failApiCallRead) {
       return Promise.resolve({ data: null, error: { code: 'XX000', message: 'sensitive storage detail' } }).then(resolve)
     }
@@ -109,21 +119,22 @@ class Query {
     rows = rows.slice(this.skip, this.skip + this.take)
     if (this.mutation?.kind === 'update') rows.forEach(r => Object.assign(r, this.mutation!.value))
     if (this.mutation?.kind === 'delete') state.tables[this.table] = table.filter(r => !rows.includes(r))
-    rows = rows.map(r => this.columns === '*' || this.columns.includes('(') ? structuredClone(r)
-      : Object.fromEntries(this.columns.split(',').map(k => [k.trim(), structuredClone(r[k.trim()])])))
+    rows = rows.map(r => {
+      const selected = this.columns === '*' || this.columns.includes('(')
+        ? structuredClone(r)
+        : Object.fromEntries(this.columns.split(',').map(k => [k.trim(), structuredClone(r[k.trim()])]))
+      if (this.columns.includes('api_listings!inner(')) {
+        const listing = (state.tables.api_listings ?? []).find(candidate => candidate.id === r.api_id)
+        selected.api_listings = listing ? { name: listing.name } : null
+      }
+      return selected
+    })
     return Promise.resolve({ data: this.head ? null : this.singleRow ? rows[0] ?? null : rows, error: null,
       ...(this.countMode ? { count } : {}) }).then(resolve)
   }
 }
 export function createServiceClient() {
-  return { from: (name: string) => new Query(name), rpc: (name: string, args: Record<string, any>) => {
-    const result = (async () => {
-    if (name === 'mahshar_reserve_resource') {
-      state.resourceCalls++
-      return { data: state.resourceError ? null : [{ allowed: state.resourceAllowed, lease_id: args.p_lease_scope ? randomUUID() : null, retry_after_seconds: 60 }], error: state.resourceError ? { message: 'budget backend unavailable' } : null }
-    }
-    if (name === 'mahshar_prune_resource_records') { state.resourcePruneCalls++; return { data: [{ budgets: state.resourcePruneResult, leases: 0, rate_limits: 0 }], error: state.resourceError ? { message: 'retention backend unavailable' } : null } }
-    if (name === 'mahshar_release_resource') { state.resourceReleaseCalls++; return { data: null, error: null } }
+  return { from: (name: string) => new Query(name), rpc: async (name: string, args: Record<string, any>) => {
     if (name === 'mahshar_take_rate_limit') {
       if (state.rateLimitError) return { data: null, error: { message: 'limiter unavailable' } }
       return { data: [{ allowed: state.rateLimitAllowed, remaining: state.rateLimitAllowed ? Number(args.p_limit) - 1 : 0,
@@ -159,6 +170,30 @@ export function createServiceClient() {
       if (Number(args.p_limit) !== 1000) return { data: null, error: { message: 'invalid prune bound' } }
       return { data: state.authPruneResult, error: null }
     }
+    if (name === 'dashboard_seller_statistics') {
+      state.dashboardRpcCalls.push(name)
+      return { data: state.dashboardStatistics, error: null }
+    }
+    if (name === 'dashboard_seller_statistics_for_apis') {
+      state.dashboardRpcCalls.push(name)
+      return { data: state.dashboardStatistics, error: null }
+    }
+    if (name === 'dashboard_seller_call_groups') {
+      state.dashboardRpcCalls.push(name)
+      return { data: state.dashboardCallGroups, error: null }
+    }
+    if (name === 'dashboard_seller_call_groups_for_apis') {
+      state.dashboardRpcCalls.push(name)
+      return { data: state.dashboardCallGroups, error: null }
+    }
+    if (name === 'dashboard_seller_earnings_by_api') {
+      state.dashboardRpcCalls.push(name)
+      return { data: state.dashboardEarningsByApi, error: null }
+    }
+    if (name === 'dashboard_seller_earnings_for_apis') {
+      state.dashboardRpcCalls.push(name)
+      return { data: state.dashboardEarningsByApi, error: null }
+    }
     if (name === 'mahshar_reserve_seller_withdrawal') {
       const wallet = String(args.p_seller_wallet).toLowerCase()
       const listingIds = new Set((state.tables.api_listings ?? []).filter(row => String(row.seller_wallet).toLowerCase() === wallet).map(row => row.id))
@@ -174,7 +209,5 @@ export function createServiceClient() {
       return { data: row, error: null }
     }
     throw new Error(`Unexpected test RPC: ${name}`)
-    })()
-    return Object.assign(result, { abortSignal: (_signal: AbortSignal) => result })
   } }
 }

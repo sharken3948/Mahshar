@@ -10,6 +10,15 @@ export interface SellerWithdrawalRow {
   status: string
 }
 
+export interface SellerEarningsByApi {
+  api_id: string
+  api_name: string
+  total: number
+  calls: number
+}
+
+export const SELLER_EARNINGS_BY_API_PAGE_SIZE = 100
+
 const RESERVED_WITHDRAWAL_STATUSES = new Set([
   'pending_mint', 'submission_unknown', 'mint_unknown', 'minted', 'failed',
 ])
@@ -80,6 +89,32 @@ export function aggregateSellerStatistics(
       total: usdcNumber(value.totalMicros),
       calls: value.calls,
     })),
+  }
+}
+
+export function paginateSellerEarningsByApi(
+  earnings: readonly SellerEarningsByApi[],
+  page = 1,
+  limit = SELLER_EARNINGS_BY_API_PAGE_SIZE,
+) {
+  const boundedPage = Number.isInteger(page) && page >= 1 ? Math.min(page, 1000) : 1
+  const boundedLimit = Number.isInteger(limit) && limit >= 1
+    ? Math.min(limit, SELLER_EARNINGS_BY_API_PAGE_SIZE)
+    : SELLER_EARNINGS_BY_API_PAGE_SIZE
+  const ordered = [...earnings].sort((left, right) =>
+    left.api_name.localeCompare(right.api_name) || left.api_id.localeCompare(right.api_id))
+  const offset = (boundedPage - 1) * boundedLimit
+  const visible = ordered.slice(offset, offset + boundedLimit + 1)
+  const hasMore = visible.length > boundedLimit
+  return {
+    earnings_by_api: visible.slice(0, boundedLimit),
+    earnings_by_api_page: {
+      page: boundedPage,
+      limit: boundedLimit,
+      has_more: hasMore,
+      next_page: hasMore && boundedPage < 1000 ? boundedPage + 1 : null,
+    },
+    earnings_by_api_total_count: ordered.length,
   }
 }
 

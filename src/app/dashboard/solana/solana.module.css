@@ -6,7 +6,7 @@
 .summaryGrid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-items: start;
+  align-items: stretch;
   gap: clamp(18px, 1.2vw, 22px);
 }
 
@@ -14,6 +14,7 @@
   --summary-padding: clamp(18px, 1.2vw, 24px);
   min-width: 0;
   min-height: 150px;
+  height: 100%;
   overflow: hidden;
   padding: var(--summary-padding);
   border-radius: clamp(18px, 1.05vw, 20px);

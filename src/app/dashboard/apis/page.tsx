@@ -23,6 +23,11 @@ export default function ApisDashboardPage() {
     isConnected,
     myApis,
     sellerEarnings,
+    marketplaceStatus,
+    marketplaceError,
+    retryMarketplaceData,
+    sellerListingCount,
+    activeSellerListingCount,
     loading,
     sellCallGroups,
     callGroups,
@@ -69,8 +74,7 @@ export default function ApisDashboardPage() {
       onClose={() => { setShowEditModal(false); setEditingApi(null) }} onListingChange={updateEditedListing} /></div>
   }
 
-  const totalCalls = paidCallCount(sellerEarnings)
-  const activeApis = myApis.filter(api => api.is_active).length
+  const totalCalls = sellerEarnings?.total_calls ?? paidCallCount(sellerEarnings)
   const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? 'https://mahshar.xyz'
   const viewCodeSnippet = viewApiModal ? buildViewCodeSnippet(viewApiModal.apiId, appUrl, viewApiModal.method) : ''
 
@@ -87,14 +91,16 @@ export default function ApisDashboardPage() {
         </div>
       </div>
 
+      {(marketplaceStatus === 'unavailable' || marketplaceStatus === 'degraded' || marketplaceStatus === 'stale') && <div className="mb-6 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900" role="status"><p>{marketplaceError ?? 'Some API data is temporarily unavailable.'}</p><button type="button" className="mt-2 font-semibold underline" onClick={() => { void retryMarketplaceData() }}>Retry API data</button></div>}
+
       <div className="mb-10 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Metric label="Total APIs" value={String(myApis.length)} detail="listed services" tone="blue" icon="apis" />
-        <Metric label="Active APIs" value={String(activeApis)} detail="available to buyers" tone="green" icon="dashboard" />
+        <Metric label="Total APIs" value={marketplaceStatus === 'unavailable' || marketplaceStatus === 'idle' || marketplaceStatus === 'loading' ? '—' : String(sellerListingCount)} detail="listed services" tone="blue" icon="apis" />
+        <Metric label="Active APIs" value={marketplaceStatus === 'unavailable' || marketplaceStatus === 'idle' || marketplaceStatus === 'loading' ? '—' : String(activeSellerListingCount)} detail="available to buyers" tone="green" icon="dashboard" />
         <Metric label="Total Calls" value={sellerEarnings ? String(totalCalls) : '—'} detail="paid calls, all time" tone="purple" icon="earnings" />
         <Metric label="Lifetime buyer payments" value={`$${sellerEarnings ? formatUsdc(sellerEarnings.total_earnings) : '—'}`} detail="all-time buyer payment total" tone="pink" icon="balance" />
       </div>
 
-      {loading ? <p className="text-[#6B7280]">Loading...</p> : (
+      {loading || marketplaceStatus === 'loading' ? <p className="text-[#6B7280]" role="status">Loading API data…</p> : marketplaceStatus === 'unavailable' ? <p className="text-[#B54708]" role="alert">API data is unavailable. Retry to load your listings.</p> : (
         <div className={`${styles.activity} space-y-10`}>
           <section className={styles.apiSection}>
             <div className={styles.apiSectionHeading}>

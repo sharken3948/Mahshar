@@ -8,7 +8,7 @@ export type State = {
 }
 export type Claimed = Candidate & { token: string }
 export type CandidatePreviewResult = Omit<Result, 'evidence' | 'tests'>
-export type CandidatePreview = Omit<Candidate, 'result' | 'recheckResult'> & { result: CandidatePreviewResult | null }
+export type CandidatePreview = Omit<Candidate, 'result'> & { result: CandidatePreviewResult | null }
 export type CandidatePage = {
   summary: { admitted: number; functional: number; usable: number; permissions: Record<Result['permission'], number>; termsChecked: number; successPercent: number }
   progress: { total: number; completed: number; unfinished: number; active: number; batchSize: number }
@@ -36,35 +36,33 @@ type DB = ReturnType<typeof import('@/lib/supabase/server').createServiceClient>
 type CandidateIndexRow = {
   id: string; lead: Lead; attempts: number; retry_at: string | null; removed_at: string | null; completed_at: string | null
   lease_until: string | null; listing_id: string | null; published_at: string | null; historical: string | null
-  manual_failed_at: string | null; failure_reason: string | null; recheck_until: string | null
   technical: Result['technical'] | null; free_access: Result['freeAccess'] | null; permission: Result['permission'] | null
   terms_checked: string | boolean | null; endpoint: string | null; docs: string | null; last_success: string | null
-  reason: string | null; result_retry_at: string | null
+  reason: string | null; result_retry_at: string | null; tests?: Result['tests']
 }
 type CandidateEligibilityRow = { id: string; provider_id: string; name: string; duplicate_of: string | null
   historical: string | null; endpoint: string }
 
-const CANDIDATE_PREVIEW_SELECT = 'id,lead,attempts,retry_at,removed_at,completed_at,lease_until,listing_id,published_at,manual_failed_at,failure_reason,recheck_until,historical:saved_inventory->original->lead->>id,technical:result->>technical,free_access:result->>freeAccess,permission:result->>permission,terms_checked:result->>termsChecked,endpoint:result->>endpoint,docs:result->>docs,last_success:result->>lastSuccess,reason:result->>reason,result_retry_at:result->>retryAt'
+const CANDIDATE_PREVIEW_SELECT = 'id,lead,attempts,retry_at,removed_at,completed_at,lease_until,listing_id,published_at,historical:saved_inventory->original->lead->>id,technical:result->>technical,free_access:result->>freeAccess,permission:result->>permission,terms_checked:result->>termsChecked,endpoint:result->>endpoint,docs:result->>docs,last_success:result->>lastSuccess,reason:result->>reason,result_retry_at:result->>retryAt'
 const CANDIDATE_ELIGIBILITY_SELECT = 'id,provider_id,name,duplicate_of:lead->>duplicateOf,historical:saved_inventory->original->lead->>id,endpoint:result->>endpoint'
+export const SUCCESSFUL_TEST_CONTAINMENT = JSON.stringify([{ status: 200 }])
 
 function indexCandidate(row: CandidateIndexRow): Candidate {
   const result = row.technical && row.free_access && row.permission ? {
     technical: row.technical, freeAccess: row.free_access, permission: row.permission,
     termsChecked: row.terms_checked === true || row.terms_checked === 'true', endpoint: row.endpoint,
     docs: row.docs ?? row.lead.docs, lastSuccess: row.last_success, reason: row.reason ?? '',
-    retryAt: row.result_retry_at, evidence: [], tests: [],
+    retryAt: row.result_retry_at, evidence: [], tests: row.tests ?? [],
   } satisfies Result : null
   return { lead: row.lead, result, attempts: row.attempts, retryAt: row.retry_at,
     removedAt: row.removed_at, completedAt: row.completed_at, leaseUntil: row.lease_until,
-    listingId: row.listing_id, publishedAt: row.published_at, historical: !!row.historical,
-    manualFailedAt: row.manual_failed_at, failureReason: row.failure_reason, recheckUntil: row.recheck_until }
+    listingId: row.listing_id, publishedAt: row.published_at, historical: !!row.historical }
 }
 
 function preview(candidate: Candidate): CandidatePreview {
-  const { recheckResult: _recheckResult, ...withoutRecheck } = candidate
-  if (!candidate.result) return withoutRecheck as CandidatePreview
+  if (!candidate.result) return candidate as CandidatePreview
   const { evidence: _evidence, tests: _tests, ...result } = candidate.result
-  return { ...withoutRecheck, result }
+  return { ...candidate, result }
 }
 
 function quotedFilter(value: string) {
@@ -137,9 +135,9 @@ export class DatabaseStore implements Store {
   async candidates(): Promise<Candidate[]> {
     const rows: Candidate[] = []
     for (let offset = 0;; offset += 1000) {
-      const { data, error } = await this.db.from('free_worker_apis').select('lead,result,attempts,retry_at,removed_at,completed_at,lease_until,listing_id,published_at,manual_failed_at,failure_reason,recheck_until,recheck_result,historical:saved_inventory->original->lead->>id').order('id').range(offset, offset + 999)
+      const { data, error } = await this.db.from('free_worker_apis').select('lead,result,attempts,retry_at,removed_at,completed_at,lease_until,listing_id,published_at,historical:saved_inventory->original->lead->>id').order('id').range(offset, offset + 999)
       if (error) throw new Error('worker_storage_unavailable')
-      rows.push(...(data ?? []).map(row => ({ ...row, manualFailedAt: row.manual_failed_at, failureReason: row.failure_reason, recheckUntil: row.recheck_until, recheckResult: row.recheck_result, historical: !!row.historical, listingId: row.listing_id, publishedAt: row.published_at, retryAt: row.retry_at, removedAt: row.removed_at, completedAt: row.completed_at, leaseUntil: row.lease_until } as Candidate)))
+      rows.push(...(data ?? []).map(row => ({ ...row, historical: !!row.historical, listingId: row.listing_id, publishedAt: row.published_at, retryAt: row.retry_at, removedAt: row.removed_at, completedAt: row.completed_at, leaseUntil: row.lease_until } as Candidate)))
       if (!data || data.length < 1000) return rows
     }
   }
@@ -159,19 +157,22 @@ export class DatabaseStore implements Store {
   }
   private async candidateIndexes() {
     const readyQuery = () => this.db.from('free_worker_apis').select(CANDIDATE_ELIGIBILITY_SELECT)
-      .is('removed_at', null).is('published_at', null).is('manual_failed_at', null).is('lead->>duplicateOf', null)
+      .is('removed_at', null).is('published_at', null).is('lead->>duplicateOf', null)
       .eq('result->>technical', 'PASSED').eq('result->>freeAccess', 'VERIFIED')
       .not('result->>endpoint', 'is', null).not('result->>lastSuccess', 'is', null)
       .eq('result->>termsChecked', 'true').in('result->>permission', ['ALLOWED', 'UNKNOWN', 'REVIEW_REQUIRED'])
-      .contains('result->tests', [{ status: 200 }]).order('id')
+      // Arrays are serialized by postgrest-js as PostgreSQL arrays; pass JSON
+      // explicitly so this JSONB path receives cs.[{"status":200}], not
+      // cs.{[object Object]}.
+      .contains('result->tests', SUCCESSFUL_TEST_CONTAINMENT).order('id')
     const excludedQuery = () => this.db.from('free_worker_apis')
-      .select('id,endpoint:result->>endpoint')
-      .or('result->>permission.eq.PROHIBITED,removed_at.not.is.null,published_at.not.is.null,manual_failed_at.not.is.null').order('id')
+      .select('id,endpoint:result->>endpoint,permission:result->>permission,removed_at,published_at')
+      .or('result->>permission.eq.PROHIBITED,removed_at.not.is.null,published_at.not.is.null').order('id')
     const functionalQuery = () => this.db.from('free_worker_apis').select('id,endpoint:result->>endpoint')
       .eq('result->>technical', 'PASSED').order('id')
     const [ready, excluded, functional] = await Promise.all([
       this.compactRows<CandidateEligibilityRow>(readyQuery),
-      this.compactRows<{ id: string; endpoint: string | null }>(excludedQuery),
+      this.compactRows<{ id: string; endpoint: string | null; permission: string | null; removed_at: string | null; published_at: string | null }>(excludedQuery),
       this.compactRows<{ id: string; endpoint: string | null }>(functionalQuery),
     ])
     const excludedKeys = new Set(excluded.map(row => row.endpoint ? canonical(row.endpoint) ?? row.id : row.id))
@@ -183,14 +184,17 @@ export class DatabaseStore implements Store {
       if (!row.duplicate_of && !excludedKeys.has(key) && !unique.has(key)) unique.set(key, row)
     }
     const readyCandidates = [...unique.values()].map(row => ({ id: row.id, name: row.name, providerId: row.provider_id }))
-    const functionalKeys = new Set(functional.map(row => row.endpoint ? canonical(row.endpoint) ?? row.id : row.id))
+    const functionalKeys = new Set(functional.map(row => {
+      const endpoint = typeof row.endpoint === 'string' ? row.endpoint : null
+      return endpoint ? canonical(endpoint) ?? String(row.id) : String(row.id)
+    }))
     return { readyCandidates, functional: functionalKeys.size }
   }
   async candidatePage(input: { view: string; search: string; page: number; pageSize?: number }): Promise<CandidatePage> {
     const pageSize = Math.max(1, Math.min(input.pageSize ?? 25, 100)), from = (input.page - 1) * pageSize, now = new Date().toISOString()
     const [admitted, completed, unfinished, active, allowed, reviewRequired, prohibited, termsChecked, indexes, retryResult] = await Promise.all([
       this.count(), this.count(query => query.not('completed_at', 'is', null)),
-      this.count(query => query.is('completed_at', null).is('removed_at', null).is('manual_failed_at', null)),
+      this.count(query => query.is('completed_at', null).is('removed_at', null)),
       this.count(query => query.gt('lease_until', now)),
       this.count(query => query.eq('result->>permission', 'ALLOWED')),
       this.count(query => query.eq('result->>permission', 'REVIEW_REQUIRED')),
@@ -198,7 +202,7 @@ export class DatabaseStore implements Store {
       this.count(query => query.eq('result->>termsChecked', 'true')),
       this.candidateIndexes(),
       this.db.from('free_worker_apis').select('retry_at').is('completed_at', null).is('removed_at', null)
-        .is('manual_failed_at', null).not('retry_at', 'is', null).order('retry_at').limit(1),
+        .not('retry_at', 'is', null).order('retry_at').limit(1),
     ])
     if (retryResult.error) throw new Error('worker_storage_unavailable')
     const usableCount = indexes.readyCandidates.length
@@ -218,14 +222,13 @@ export class DatabaseStore implements Store {
         const byId = new Map((data ?? []).map(row => [String(row.id), preview(indexCandidate(row as unknown as CandidateIndexRow))]))
         candidates = pageIds.flatMap(id => byId.has(id) ? [byId.get(id)!] : [])
       }
-      return { summary, progress, total: rows.length, page: input.page, pageSize, candidates,
-        nextRetry: retryResult.data?.[0]?.retry_at ?? null }
+      return { summary, progress, total: rows.length, page: input.page, pageSize,
+        candidates, nextRetry: retryResult.data?.[0]?.retry_at ?? null }
     }
     let query = this.db.from('free_worker_apis').select(CANDIDATE_PREVIEW_SELECT, { count: 'exact' }).is('removed_at', null)
-    if (input.view === 'failed') query = query.not('manual_failed_at', 'is', null)
     if (input.search) {
       const pattern = quotedFilter(`%${input.search}%`)
-      query = query.or(`name.ilike.${pattern},provider_id.ilike.${pattern}`)
+      query = query.or(`lead->>name.ilike.${pattern},lead->>providerId.ilike.${pattern}`)
     }
     const { data, error, count } = await query.order('id').range(from, from + pageSize - 1)
     if (error || count == null) throw new Error('worker_storage_unavailable')
@@ -237,13 +240,11 @@ export class DatabaseStore implements Store {
     const boundedIds = ids.slice(0, 25)
     if (!boundedIds.length) return []
     const { data, error } = await this.db.from('free_worker_apis')
-      .select('id,lead,result,attempts,retry_at,removed_at,completed_at,lease_until,listing_id,published_at,manual_failed_at,failure_reason,recheck_until,recheck_result,historical:saved_inventory->original->lead->>id')
+      .select('id,lead,result,attempts,retry_at,removed_at,completed_at,lease_until,listing_id,published_at,historical:saved_inventory->original->lead->>id')
       .in('id', boundedIds).order('id').limit(25)
     if (error) throw new Error('worker_storage_unavailable')
-    return (data ?? []).map(row => ({ lead: row.lead, result: row.result, attempts: row.attempts,
-      retryAt: row.retry_at, removedAt: row.removed_at, completedAt: row.completed_at, leaseUntil: row.lease_until,
-      listingId: row.listing_id, publishedAt: row.published_at, manualFailedAt: row.manual_failed_at,
-      failureReason: row.failure_reason, recheckUntil: row.recheck_until, recheckResult: row.recheck_result,
-      historical: !!row.historical } as Candidate))
+    return (data ?? []).map(row => ({ ...row, historical: !!row.historical, listingId: row.listing_id,
+      publishedAt: row.published_at, retryAt: row.retry_at, removedAt: row.removed_at,
+      completedAt: row.completed_at, leaseUntil: row.lease_until } as Candidate))
   }
 }

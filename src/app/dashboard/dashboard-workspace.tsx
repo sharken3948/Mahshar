@@ -20,6 +20,7 @@ import { readPurchasedResponse } from '@/lib/marketplace/purchase-access-client'
 import { createTargetedWalletRefreshScheduler, type WalletRefreshAction, type WalletRefreshResource } from '@/lib/wallet-refresh'
 import { walletChainErrorMessage } from '@/lib/wallet-chain-transition'
 import { useArcWalletUsdcBalance } from '@/hooks/useArcWalletUsdcBalance'
+import { resolveDashboardStatus, startIndependentDashboardLoads, type DashboardDataStatus } from '@/lib/dashboard-data-state'
 
 
 interface ApiCall {
@@ -52,6 +53,9 @@ interface SellerEarnings {
   in_flight_withdrawals: number
   withdrawable_balance: number
   earnings_by_api: EarningsByApi[]
+  total_calls?: number
+  earnings_by_api_page?: { page: number; limit: number; has_more: boolean; next_page: number | null }
+  earnings_by_api_total_count?: number
 }
 
 interface ReadOnlySellerListing {
@@ -78,6 +82,9 @@ interface ReadOnlySellerListing {
 interface ReadOnlySellerStatistics extends SellerEarnings {
   total_calls: number
   listings: ReadOnlySellerListing[]
+  listing_count?: number
+  active_listing_count?: number
+  listings_page?: { page: number; limit: number; has_more: boolean; next_page: number | null }
 }
 
 interface SellCallEntry {
@@ -95,6 +102,19 @@ interface SellCallGroup {
   successRate: number
   lastCalled: string
   calls: SellCallEntry[]
+}
+
+function readOnlyApiListing(listing: ReadOnlySellerListing): ApiListing {
+  return {
+    ...listing,
+    encrypted_key: null,
+    endpoint_url: '',
+    auth_param_name: null,
+  }
+}
+
+function appendApiIds(params: URLSearchParams, apiIds: readonly string[]) {
+  for (const apiId of apiIds) params.append('api_ids', apiId)
 }
 
 const { chainId: ARC_CHAIN_ID, usdcAddress: ARC_USDC, gatewayWallet: ARC_GATEWAY_WALLET } = ARC
@@ -119,16 +139,25 @@ function useDashboardWorkspaceState() {
   const { address, isConnected, connector } = useAccount()
   const { writeContractAsync } = useWriteContract()
   const { signMessageAsync } = useSignMessage()
-  const { request: authorizedFetch, sensitiveRequest } = useMarketplaceSession()
+  const { request: authorizedFetch, sensitiveRequest, status: marketplaceSessionStatus } = useMarketplaceSession()
   const publicClient = usePublicClient({ chainId: ARC_CHAIN_ID })
   const arcWalletBalance = useArcWalletUsdcBalance()
   const { preferences } = useProductPreferences()
   const preferencesRef = useRef(preferences)
   preferencesRef.current = preferences
 
+  const privateSnapshotLoadedRef = useRef(false)
   const [myApis, setMyApis] = useState<ApiListing[]>([])
   const [calls, setCalls] = useState<ApiCall[]>([])
   const [sellerEarnings, setSellerEarnings] = useState<SellerEarnings | null>(null)
+  const [marketplaceStatus, setMarketplaceStatus] = useState<DashboardDataStatus>('idle')
+  const [marketplaceError, setMarketplaceError] = useState<string | null>(null)
+  const [balanceStatus, setBalanceStatus] = useState<DashboardDataStatus>('idle')
+  const [sellerListingCount, setSellerListingCount] = useState(0)
+  const [activeSellerListingCount, setActiveSellerListingCount] = useState(0)
+  const [sellerListingsPage, setSellerListingsPage] = useState(1)
+  const [sellerListingsHasMore, setSellerListingsHasMore] = useState(false)
+  const [sellerEarningsByApiLoading, setSellerEarningsByApiLoading] = useState(false)
   const [loading, setLoading] = useState(false)
   const [gatewayStats, setGatewayStats] = useState<GatewayStats | null>(null)
   const [gatewayUnavailable, setGatewayUnavailable] = useState(false)
@@ -169,16 +198,20 @@ function useDashboardWorkspaceState() {
   const [viewApiCopied, setViewApiCopied] = useState(false)
   const [balanceUpdatedAt, setBalanceUpdatedAt] = useState<number | null>(null)
   const balanceRefreshInFlight = useRef(new Map<string, Promise<boolean>>())
-  const marketplaceRefreshInFlight = useRef(new Map<string, Promise<void>>())
+  const marketplaceRefreshInFlight = useRef(new Map<string, Promise<boolean>>())
   const gatewayRefreshInFlight = useRef(new Map<string, Promise<boolean>>())
   const sellerStatisticsInFlight = useRef(new Map<string, Promise<ReadOnlySellerStatistics | null>>())
+  const sellerListingsLoadInFlight = useRef(false)
+  const sellerEarningsByApiLoadInFlight = useRef(false)
   const privateRequestControllers = useRef(new Map<string, Set<AbortController>>())
   const myApisRef = useRef<ApiListing[]>([])
   const readOnlyApisRef = useRef<ApiListing[]>([])
   const balanceIsStale = useRef(false)
   const marketplaceIsStale = useRef(false)
+  const marketplaceHasData = useRef(false)
   const sellerSalesCount = useRef<number | null>(null)
   const initialLoadAddress = useRef<string | null>(null)
+  const initialMarketplaceLoadStarted = useRef(false)
   const initialAggregateRefreshStarted = useRef(false)
   const currentAddress = useRef(address)
   currentAddress.current = address
@@ -287,16 +320,20 @@ function useDashboardWorkspaceState() {
     const statistics = await fetchSellerStatisticsSnapshot()
     if (!statistics || !isCurrentWallet(wallet)) return false
     try {
-      const safeListings: ApiListing[] = statistics.listings.map(listing => ({
-        ...listing,
-        encrypted_key: null,
-        endpoint_url: '',
-        auth_param_name: null,
-      }))
+      const safeListings: ApiListing[] = statistics.listings.map(readOnlyApiListing)
       setSellerEarnings(statistics)
+      marketplaceHasData.current = true
+      setSellerListingCount(Number.isInteger(statistics.listing_count) ? statistics.listing_count! : safeListings.length)
+      setActiveSellerListingCount(Number.isInteger(statistics.active_listing_count)
+        ? statistics.active_listing_count!
+        : safeListings.filter(listing => listing.is_active).length)
+      setSellerListingsPage(statistics.listings_page?.next_page ?? 1)
+      setSellerListingsHasMore(statistics.listings_page?.has_more === true)
       readOnlyApisRef.current = safeListings
-      myApisRef.current = safeListings
-      setMyApis(safeListings)
+      if (!privateSnapshotLoadedRef.current) {
+        myApisRef.current = safeListings
+        setMyApis(safeListings)
+      }
       if (sellerSalesCount.current !== null && statistics.total_calls > sellerSalesCount.current && preferencesRef.current.notifications.sellerSale) {
         const increase = statistics.total_calls - sellerSalesCount.current
         sendLocalNotification('New Mahshar sale', `${increase} new paid API call${increase === 1 ? '' : 's'} recorded.`)
@@ -315,8 +352,66 @@ function useDashboardWorkspaceState() {
     return true
   }, [address, fetchSellerStatisticsSnapshot, isCurrentWallet])
 
+  const loadMoreSellerEarningsByApi = useCallback(async () => {
+    if (!address || !sellerEarnings?.earnings_by_api_page?.has_more || sellerEarningsByApiLoadInFlight.current) return false
+    const wallet = address.toLowerCase()
+    const nextPage = sellerEarnings.earnings_by_api_page.next_page
+    if (!nextPage) return false
+    sellerEarningsByApiLoadInFlight.current = true
+    setSellerEarningsByApiLoading(true)
+    try {
+      const response = await privateFetch(wallet, `/api/seller/earnings-by-api?seller_wallet=${wallet}&page=${nextPage}&limit=100`)
+      if (!response.ok) return false
+      const payload = await response.json() as {
+        earnings_by_api?: EarningsByApi[]
+        earnings_by_api_page?: SellerEarnings['earnings_by_api_page']
+        earnings_by_api_total_count?: number
+      }
+      if (!isCurrentWallet(wallet) || !Array.isArray(payload.earnings_by_api) || !payload.earnings_by_api_page) return false
+      setSellerEarnings(previous => {
+        if (!previous) return previous
+        const known = new Set(previous.earnings_by_api.map(entry => entry.api_id))
+        const additional = payload.earnings_by_api!.filter(entry => !known.has(entry.api_id))
+        return {
+          ...previous,
+          earnings_by_api: [...previous.earnings_by_api, ...additional],
+          earnings_by_api_page: payload.earnings_by_api_page,
+          earnings_by_api_total_count: payload.earnings_by_api_total_count ?? previous.earnings_by_api_total_count,
+        }
+      })
+      return true
+    } finally {
+      sellerEarningsByApiLoadInFlight.current = false
+      setSellerEarningsByApiLoading(false)
+    }
+  }, [address, isCurrentWallet, privateFetch, sellerEarnings])
+
+  const loadMoreSellerListings = useCallback(async () => {
+    if (!address || !sellerListingsHasMore || sellerListingsLoadInFlight.current) return false
+    const wallet = address.toLowerCase()
+    sellerListingsLoadInFlight.current = true
+    try {
+      const response = await privateFetch(wallet, `/api/seller/listings?seller_wallet=${wallet}&page=${sellerListingsPage}&limit=100`)
+      if (!response.ok) return false
+      const payload = await response.json() as { listings?: ReadOnlySellerListing[]; has_more?: boolean; next_page?: number | null }
+      if (!isCurrentWallet(wallet) || !Array.isArray(payload.listings)) return false
+      const additional = payload.listings.map(readOnlyApiListing)
+      const known = new Set(readOnlyApisRef.current.map(listing => listing.id))
+      const unique = additional.filter(listing => !known.has(listing.id))
+      readOnlyApisRef.current = [...readOnlyApisRef.current, ...unique]
+      myApisRef.current = [...myApisRef.current, ...unique]
+      setMyApis(previous => [...previous, ...unique.filter(listing => !previous.some(existing => existing.id === listing.id))])
+      setSellerListingsPage(payload.next_page ?? sellerListingsPage + 1)
+      setSellerListingsHasMore(payload.has_more === true)
+      return true
+    } finally {
+      sellerListingsLoadInFlight.current = false
+    }
+  }, [address, isCurrentWallet, privateFetch, sellerListingsHasMore, sellerListingsPage])
+
   const clearPrivateData = useCallback((wallet?: string) => {
     if (wallet && !isCurrentWallet(wallet)) return
+    privateSnapshotLoadedRef.current = false
     myApisRef.current = readOnlyApisRef.current
     setMyApis(readOnlyApisRef.current)
     setSellCallGroups([])
@@ -332,6 +427,22 @@ function useDashboardWorkspaceState() {
       const data = await response.json() as { calls?: ApiCall[] }
       if (!isCurrentWallet(wallet)) return false
       setCalls(data.calls ?? [])
+      marketplaceHasData.current = true
+      return true
+    } catch { return false }
+  }, [address, isCurrentWallet, privateFetch])
+
+  const fetchSellerCalls = useCallback(async (apiIds: readonly string[] = []) => {
+    if (!address) return false
+    const wallet = address.toLowerCase()
+    try {
+      const params = new URLSearchParams({ seller_wallet: wallet, recent: '1', limit: '100' })
+      appendApiIds(params, apiIds)
+      const response = await privateFetch(wallet, `/api/seller/calls?${params.toString()}`)
+      if (!response.ok) return false
+      const data = await response.json() as { groups?: SellCallGroup[] }
+      if (!isCurrentWallet(wallet) || !Array.isArray(data.groups)) return false
+      setSellCallGroups(data.groups)
       return true
     } catch { return false }
   }, [address, isCurrentWallet, privateFetch])
@@ -339,8 +450,10 @@ function useDashboardWorkspaceState() {
   const loadPrivateSnapshot = useCallback(async () => {
     if (!address) return false
     const wallet = address.toLowerCase()
+    const sellerCallParams = new URLSearchParams({ seller_wallet: wallet, recent: '1', limit: '100' })
+    appendApiIds(sellerCallParams, readOnlyApisRef.current.map(api => api.id))
     const [callsResponse, buyerCallsLoaded, historyResponse] = await Promise.all([
-      privateFetch(wallet, `/api/seller/calls?seller_wallet=${wallet}`),
+      privateFetch(wallet, `/api/seller/calls?${sellerCallParams.toString()}`),
       fetchBuyerCalls(),
       privateFetch(wallet, `/api/gateway/balance?wallet=${wallet}&include_history=true`),
     ])
@@ -360,41 +473,69 @@ function useDashboardWorkspaceState() {
       setGatewayStats(history)
     }
     if (!isCurrentWallet(wallet)) return false
+    privateSnapshotLoadedRef.current = true
     return callsResponse.ok && buyerCallsLoaded && historyResponse.ok
   }, [address, clearPrivateData, fetchBuyerCalls, isCurrentWallet, privateFetch])
 
   const refreshMarketplaceData = useCallback(() => {
-    if (!address) return Promise.resolve()
+    if (!address) return Promise.resolve(false)
     const wallet = address.toLowerCase()
     const existing = marketplaceRefreshInFlight.current.get(wallet)
     if (existing) return existing
-    const request = Promise.all([
-      fetchReadOnlySellerStatistics(),
-      loadPrivateSnapshot(),
-    ]).then(() => { if (isCurrentWallet(wallet)) marketplaceIsStale.current = false }).finally(() => {
+    setMarketplaceStatus(current => current === 'loaded' || current === 'degraded' ? 'stale' : 'loading')
+    setMarketplaceError(null)
+    const request = (async () => {
+      const sellerSucceeded = await fetchReadOnlySellerStatistics()
+      const displayedApiIds = readOnlyApisRef.current.map(api => api.id)
+      const [sellerActivitySucceeded, buyerActivitySucceeded] = await Promise.all([
+        fetchSellerCalls(displayedApiIds),
+        fetchBuyerCalls(),
+      ])
+      const activitySucceeded = sellerActivitySucceeded && buyerActivitySucceeded
+      if (!isCurrentWallet(wallet)) return false
+      const complete = sellerSucceeded && activitySucceeded
+      marketplaceIsStale.current = !complete
+      setMarketplaceStatus(resolveDashboardStatus({ sellerSucceeded, activitySucceeded, hasData: marketplaceHasData.current }))
+      if (!complete) setMarketplaceError('Some marketplace data is temporarily unavailable.')
+      return complete
+    })().catch(() => {
+      if (!isCurrentWallet(wallet)) return false
+      marketplaceIsStale.current = true
+      setMarketplaceStatus(resolveDashboardStatus({ sellerSucceeded: false, activitySucceeded: false, hasData: marketplaceHasData.current }))
+      setMarketplaceError('Marketplace data is temporarily unavailable.')
+      return false
+    }).finally(() => {
       if (marketplaceRefreshInFlight.current.get(wallet) === request) marketplaceRefreshInFlight.current.delete(wallet)
     })
     marketplaceRefreshInFlight.current.set(wallet, request)
     return request
-  }, [address, fetchReadOnlySellerStatistics, isCurrentWallet, loadPrivateSnapshot])
+  }, [address, fetchBuyerCalls, fetchReadOnlySellerStatistics, fetchSellerCalls, isCurrentWallet])
 
   const refreshBalanceData = useCallback(() => {
     if (!address) return Promise.resolve(true)
     const wallet = address.toLowerCase()
     const existing = balanceRefreshInFlight.current.get(wallet)
     if (existing) return existing
-    const request = Promise.all([
+    setBalanceStatus(current => current === 'loaded' || current === 'degraded' ? 'stale' : 'loading')
+    const request = Promise.allSettled([
       fetchGatewayStats(),
       arcWalletBalance.refresh(true),
       refetchWithdrawing(),
       refetchWithdrawalBlock(),
       refreshBridgeBalances(),
       solanaBalance.refresh(),
-    ]).then(([gatewaySucceeded, walletResult, withdrawingResult, withdrawalBlockResult, bridgeSucceeded, solanaSucceeded]) => {
+    ]).then(([gatewayResult, walletResult, withdrawingResult, withdrawalBlockResult, bridgeResult, solanaResult]) => {
       if (!isCurrentWallet(wallet)) return false
-      const succeeded = gatewaySucceeded && walletResult.status === 'fresh' && withdrawingResult.isSuccess
-        && withdrawalBlockResult.isSuccess && bridgeSucceeded && solanaSucceeded
+      const gatewaySucceeded = gatewayResult.status === 'fulfilled' && gatewayResult.value
+      const walletSucceeded = walletResult.status === 'fulfilled' && walletResult.value.status === 'fresh'
+      const withdrawingSucceeded = withdrawingResult.status === 'fulfilled' && withdrawingResult.value.isSuccess
+      const withdrawalBlockSucceeded = withdrawalBlockResult.status === 'fulfilled' && withdrawalBlockResult.value.isSuccess
+      const bridgeSucceeded = bridgeResult.status === 'fulfilled' && bridgeResult.value
+      const solanaSucceeded = solanaResult.status === 'fulfilled' && solanaResult.value
+      const succeeded = gatewaySucceeded && walletSucceeded && withdrawingSucceeded
+        && withdrawalBlockSucceeded && bridgeSucceeded && solanaSucceeded
       balanceIsStale.current = !succeeded
+      setBalanceStatus(succeeded ? 'loaded' : 'degraded')
       if (succeeded) setBalanceUpdatedAt(Date.now())
       return succeeded
     }).finally(() => {
@@ -405,7 +546,9 @@ function useDashboardWorkspaceState() {
   }, [address, arcWalletBalance.refresh, fetchGatewayStats, isCurrentWallet, refetchWithdrawing, refetchWithdrawalBlock, refreshBridgeBalances, solanaBalance.refresh])
 
   const fetchLiveData = useCallback(async () => {
-    await Promise.all([refreshMarketplaceData(), refreshBalanceData()])
+    const loads = startIndependentDashboardLoads(refreshMarketplaceData, refreshBalanceData)
+    await loads.marketplace
+    void loads.supplemental
   }, [refreshMarketplaceData, refreshBalanceData])
   const markMarketplaceStale = useCallback(() => { marketplaceIsStale.current = true }, [])
 
@@ -446,62 +589,86 @@ function useDashboardWorkspaceState() {
 
   useEffect(() => {
     const wallet = address?.toLowerCase() ?? null
-    if (wallet && initialLoadAddress.current === wallet) return
-    initialLoadAddress.current = wallet
+    const walletChanged = initialLoadAddress.current !== wallet
+    if (!walletChanged && initialMarketplaceLoadStarted.current) return
+    if (walletChanged) {
+      initialLoadAddress.current = wallet
+      initialMarketplaceLoadStarted.current = false
+    }
     for (const [requestWallet, controllers] of privateRequestControllers.current) {
       if (requestWallet !== wallet) {
         for (const controller of controllers) controller.abort()
         privateRequestControllers.current.delete(requestWallet)
       }
     }
-    initialAggregateRefreshStarted.current = false
-    myApisRef.current = []
-    readOnlyApisRef.current = []
-    setMyApis([])
-    setCalls([])
-    setSellerEarnings(null)
-    setSellCallGroups([])
-    setGatewayStats(null)
-    setGatewayUnavailable(false)
-    setBalanceUpdatedAt(null)
-    sellerSalesCount.current = null
-    setViewApiResponse(null)
-    setViewApiModal(null)
-    setViewApiLoading(false)
-    setEarningsWithdrawAmount('')
-    setEarningsWithdrawError(null)
-    setEarningsWithdrawResult(null)
-    setPendingWithdrawalRecovery(null)
-    setWithdrawalRecoveryMessage(null)
-    setEarningsWithdrawStep('idle')
-    setDepositAmount('')
-    setDepositError(null)
-    setDepositStep('idle')
-    setWithdrawAmount('')
-    setWithdrawError(null)
-    setWithdrawStep('idle')
-    setInitiateError(null)
-    setInitiateStep('idle')
-    setReleaseError(null)
-    setReleaseStep('idle')
-    setWithdrawFlatFee(null)
-    setApiActionError(null)
-    setEditingApi(null)
-    setShowEditModal(false)
-    setDeletingApiId(null)
+    if (walletChanged) {
+      initialAggregateRefreshStarted.current = false
+      myApisRef.current = []
+      readOnlyApisRef.current = []
+      setMyApis([])
+      setCalls([])
+      setSellerEarnings(null)
+      setSellerListingCount(0)
+      setActiveSellerListingCount(0)
+      setSellerListingsPage(1)
+      setSellerListingsHasMore(false)
+      setSellerEarningsByApiLoading(false)
+      sellerListingsLoadInFlight.current = false
+      sellerEarningsByApiLoadInFlight.current = false
+      setSellCallGroups([])
+      setGatewayStats(null)
+      setGatewayUnavailable(false)
+      setMarketplaceStatus('idle')
+      setMarketplaceError(null)
+      setBalanceStatus('idle')
+      marketplaceHasData.current = false
+      setBalanceUpdatedAt(null)
+      sellerSalesCount.current = null
+      privateSnapshotLoadedRef.current = false
+      setViewApiResponse(null)
+      setViewApiModal(null)
+      setViewApiLoading(false)
+      setEarningsWithdrawAmount('')
+      setEarningsWithdrawError(null)
+      setEarningsWithdrawResult(null)
+      setPendingWithdrawalRecovery(null)
+      setWithdrawalRecoveryMessage(null)
+      setEarningsWithdrawStep('idle')
+      setDepositAmount('')
+      setDepositError(null)
+      setDepositStep('idle')
+      setWithdrawAmount('')
+      setWithdrawError(null)
+      setWithdrawStep('idle')
+      setInitiateError(null)
+      setInitiateStep('idle')
+      setReleaseError(null)
+      setReleaseStep('idle')
+      setWithdrawFlatFee(null)
+      setApiActionError(null)
+      setEditingApi(null)
+      setShowEditModal(false)
+      setDeletingApiId(null)
+    }
     if (!wallet) { setLoading(false); return }
+    if (marketplaceSessionStatus !== 'authenticated') {
+      setLoading(marketplaceSessionStatus === 'checking' || marketplaceSessionStatus === 'signing')
+      return
+    }
+    initialMarketplaceLoadStarted.current = true
     setLoading(true)
     void fetchLiveData().catch(() => {}).finally(() => { if (isCurrentWallet(wallet)) setLoading(false) })
-  }, [address, fetchLiveData, isCurrentWallet])
+  }, [address, fetchLiveData, isCurrentWallet, marketplaceSessionStatus])
 
-  useVisibilityRefresh(refreshMarketplaceData, !!address)
-  useVisibilityRefresh(refreshBalanceData, !!address && preferences.autoRefreshBalances)
+  const sessionReady = marketplaceSessionStatus === 'authenticated'
+  useVisibilityRefresh(refreshMarketplaceData, !!address && sessionReady)
+  useVisibilityRefresh(refreshBalanceData, !!address && sessionReady && preferences.autoRefreshBalances)
   useEffect(() => {
-    if (!address || balanceUpdatedAt !== null || initialAggregateRefreshStarted.current || !bridgeBalances.length) return
+    if (!address || !sessionReady || balanceUpdatedAt !== null || initialAggregateRefreshStarted.current || !bridgeBalances.length) return
     if (bridgeBalances.some(balance => balance.isLoading || balance.usdcBalance === '?')) return
     initialAggregateRefreshStarted.current = true
     void refreshBalanceData()
-  }, [address, balanceUpdatedAt, bridgeBalances, refreshBalanceData])
+  }, [address, balanceUpdatedAt, bridgeBalances, refreshBalanceData, sessionReady])
 
   async function beginEditApi(apiId: string) {
     if (!address) return
@@ -884,6 +1051,12 @@ function useDashboardWorkspaceState() {
     setMyApis,
     calls,
     sellerEarnings,
+    marketplaceStatus,
+    marketplaceError,
+    balanceStatus,
+    sellerListingCount,
+    activeSellerListingCount,
+    sellerListingsHasMore,
     loading,
     gatewayStats,
     gatewayUnavailable,
@@ -958,6 +1131,10 @@ function useDashboardWorkspaceState() {
     handleDeleteConfirm,
     toggleActive,
     handleViewApi,
+    retryMarketplaceData: refreshMarketplaceData,
+    loadMoreSellerListings,
+    loadMoreSellerEarningsByApi,
+    sellerEarningsByApiLoading,
   }
 }
 

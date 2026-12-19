@@ -72,7 +72,7 @@ test('legacy purchases remain visible in both buyer View API surfaces', () => {
 
   const dashboard = readFileSync('src/app/dashboard/dashboard-workspace.tsx', 'utf8')
   assert.match(dashboard, /const fetchBuyerCalls = useCallback/)
-  assert.match(dashboard, /privateSnapshotLoadedRef\.current \? loadPrivateSnapshot\(\) : fetchBuyerCalls\(\)/)
+  assert.match(dashboard, /Promise\.all\(\[fetchSellerCalls\(\), fetchBuyerCalls\(\)\]\)/)
   const page = readFileSync('src/app/dashboard/apis/page.tsx', 'utf8')
   assert.match(page, /groups=\{callGroups\} buyer[^>]+onView=\{handleViewApi\}/)
 })

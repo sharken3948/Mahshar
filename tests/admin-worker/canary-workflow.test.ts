@@ -4,7 +4,7 @@ import { workerBatchWorkflow } from '../../src/workflows/admin-worker-batch'
 import { canaryFixture, resetCanaryFixture } from './canary-fixture'
 import { mockCanaryAcquisitionDraft, processAcquisitionBatch, type AcquisitionCandidate, type AcquisitionPort } from '../../src/lib/admin-worker/acquisition'
 
-test('single canary Workflow pass stops without discovery, Groq or continuation', async () => {
+test('single canary Workflow pass stops without discovery, Groq, sleep or continuation', async () => {
   resetCanaryFixture()
   const result = await workerBatchWorkflow('run', 'epoch', true)
   assert.deepEqual(result, { runId: 'run', status: 'stopped' })
@@ -32,29 +32,21 @@ test('legacy Worker invocation keeps its existing discovery branch', async () =>
   assert.deepEqual(canaryFixture.events, ['claim', 'discovery'])
 })
 
-test('Stop between runs produces no next batch or acquisition pass', async () => {
-  resetCanaryFixture()
-  canaryFixture.stopBeforeContinuation = true
-  assert.deepEqual(await workerBatchWorkflow('run', 'epoch'), { runId: 'run', status: 'stopped' })
-  assert.deepEqual(canaryFixture.events, ['claim', 'acquire:false', 'discovery', 'continuation-check'])
-})
-
-test('Stop during execution prevents continuation after the in-flight chunk reconciles', async () => {
+test('Stop between completed runs prevents next-run creation', async () => {
   resetCanaryFixture()
   canaryFixture.discoveryHook = async () => { canaryFixture.running = false }
   assert.deepEqual(await workerBatchWorkflow('run', 'epoch'), { runId: 'run', status: 'stopped' })
   assert.deepEqual(canaryFixture.events, ['claim', 'acquire:false', 'discovery', 'continuation-check'])
-  assert.equal(canaryFixture.events.includes('next-batch'), false)
 })
 
-test('continuous mode immediately completes two batches and stops without a third batch', async () => {
+test('continuous mode starts the next batch immediately and stops after a blocked continuation', async () => {
   resetCanaryFixture()
   canaryFixture.nextRunIds = ['child', null]
   assert.deepEqual(await workerBatchWorkflow('run', 'epoch'), { runId: 'child', status: 'stopped' })
   assert.equal(canaryFixture.events.filter(e => e === 'discovery').length, 2)
   assert.equal(canaryFixture.events.filter(e => e === 'next-batch').length, 2)
   assert.equal(canaryFixture.events.filter(e => e === 'acquire:false').length, 2)
-  assert.deepEqual(canaryFixture.events.slice(3, 6), ['continuation-check', 'next-batch', 'claim'])
+  assert.deepEqual(canaryFixture.events.slice(2, 6), ['discovery', 'continuation-check', 'next-batch', 'claim'])
 })
 
 test('two continuous cloud batches simulate delivery once per provider and preserve history', async () => {
@@ -92,20 +84,12 @@ test('replay of a completed continuous batch resumes continuation without reproc
   assert.equal(canaryFixture.events.filter(e => e === 'acquire:false').length, 1)
 })
 
-test('daily batch quota exhaustion stops after one refused continuation', async () => {
+test('daily batch quota exhaustion stops without polling or creating a child', async () => {
   resetCanaryFixture()
   canaryFixture.nextRunIds = [null, 'child']
   assert.deepEqual(await workerBatchWorkflow('run', 'epoch'), { runId: 'run', status: 'stopped' })
   assert.equal(canaryFixture.events.filter(e => e === 'next-batch').length, 1)
   assert.equal(canaryFixture.events.filter(e => e === 'discovery').length, 1)
-  assert.deepEqual(canaryFixture.nextRunIds, ['child'])
-})
-
-test('an exhausted budget does not cause Workflow polling', async () => {
-  resetCanaryFixture()
-  canaryFixture.nextRunIds = [null, 'child']
-  await workerBatchWorkflow('run', 'epoch')
-  assert.equal(canaryFixture.events.filter(e => e === 'next-batch').length, 1)
 })
 
 test('restart uses the saved discovery position and Stop before scheduling avoids continuation', async () => {

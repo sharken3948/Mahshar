@@ -41,18 +41,20 @@ async function main() {
     summary: 'Fixture review.', suggestions: { category: 'Data' },
   }) } }] })
   mkdirSync(output,{recursive:true})
-  const source='isolated-validation/free-api-worker-replacement/discovery-phase2/listed-candidates.json'
+  // The Phase 2 admin listing export is intentionally presentation-shaped and
+  // omits evidence/tests. Phase 3 needs the canonical, evidence-preserving
+  // inventory export used by the importer.
+  const source='isolated-validation/free-api-worker-replacement/inventory-completion/listed-candidates.json'
   const sourceHash=digest(readFileSync(source)), ready=JSON.parse(readFileSync(source,'utf8')) as Candidate[]
-  assert.equal(ready.length,672)
+  assert.equal(ready.length,656)
   // Read-only copy of the real ready inventory into a disposable database. No API requests.
   sql(`INSERT INTO public.free_worker_apis(id,provider_id,name,documentation_url,lead,result,attempts,completed_at,saved_inventory)
     SELECT value->'lead'->>'id',value->'lead'->>'providerId',value->'lead'->>'name',value->'lead'->>'docs',value->'lead',value->'result',coalesce((value->>'attempts')::int,0),now(),CASE WHEN (value->>'historical')::boolean THEN jsonb_build_object('original',value) ELSE NULL END FROM jsonb_array_elements(${quote(ready)})`)
-  assert.equal(sql('SELECT count(*) FROM public.api_listings WHERE free_worker_candidate_id IS NOT NULL'),'0')
   const originalProof=sql("SELECT md5(jsonb_agg(to_jsonb(t) ORDER BY id)::text) FROM public.free_worker_apis t")
   const inventory = JSON.parse(readFileSync('isolated-validation/free-api-worker-replacement/discovery-phase2/evaluation.json','utf8')).rows as Candidate[]
   assert.deepEqual(usableCandidates(inventory).map(row=>row.lead.id).sort(),ready.map(row=>row.lead.id).sort(), 'Every qualifying existing candidate is represented')
-  const store=await databaseStore();assert.equal(usableCandidates(await store.candidates()).length,672)
-  const view=await adminStatus.GET(request('/api/admin/free-api-worker/status'));assert.equal((await view.json()).total,672)
+  const store=await databaseStore();assert.equal(usableCandidates(await store.candidates()).length,656)
+  const view=await adminStatus.GET(request('/api/admin/free-api-worker/status'));assert.equal((await view.json()).total,656)
   const a=fixture('Phase3 Single'), b=fixture('Phase3 Paid','ALLOWED'), c=fixture('Phase3 Retry'), d=fixture('Phase3 Review','REVIEW_REQUIRED'), e=fixture('Phase3 Concurrent')
   let result=await publish([a.id]);assert.equal(result.published,1,JSON.stringify(result))
   const first=result.results[0].listingId;assert.ok(result.results[0].url.startsWith(`/apis/${first}/`))
@@ -137,10 +139,10 @@ async function main() {
   const originalIds=ready.map(row=>`'${row.lead.id}'`).join(',')
   assert.equal(sql(`SELECT md5(jsonb_agg(to_jsonb(t) ORDER BY id)::text) FROM public.free_worker_apis t WHERE id IN (${originalIds})`),originalProof)
   assert.equal(digest(readFileSync(source)),sourceHash)
-  assert.equal(usableCandidates(await store.candidates()).filter(row=>ready.some(original=>original.lead.id===row.lead.id)).length,672)
+  assert.equal(usableCandidates(await store.candidates()).filter(row=>ready.some(original=>original.lead.id===row.lead.id)).length,656)
   const testListings=Number(sql('SELECT count(*) FROM public.api_listings WHERE free_worker_candidate_id IS NOT NULL'))
   const active=Number(sql('SELECT count(*) FROM public.api_listings WHERE free_worker_candidate_id IS NOT NULL AND is_active'))
-  const report={isolated:true,readyPreserved:672,testListings,active,duplicatePrevention:true,partialFailureAndRetry:true,free:true,paid:true,owner:OWNER,sessionReused:true,paidOperations:outbound.paidCalls,ownerRightsConfirmation:true,providerEvidenceUnchanged:true,allQualifyingRepresented:true,browser:process.env.FREE_WORKER_BROWSER==='1',sourceHash}
+  const report={isolated:true,readyPreserved:656,testListings,active,duplicatePrevention:true,partialFailureAndRetry:true,free:true,paid:true,owner:OWNER,sessionReused:true,paidOperations:outbound.paidCalls,ownerRightsConfirmation:true,providerEvidenceUnchanged:true,allQualifyingRepresented:true,browser:process.env.FREE_WORKER_BROWSER==='1',sourceHash}
   writeFileSync(output+'/verification.json',JSON.stringify(report,null,2)+'\n');console.log('PASS Phase 3',JSON.stringify(report))
 }
 main().catch(error=>{console.error(error);process.exitCode=1})

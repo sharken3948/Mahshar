@@ -292,14 +292,14 @@ test('purchase, settlement-detail, and full source failures remain truthful and 
   assert.doesNotMatch(html, /No transactions yet/)
 })
 
-test('seller listing cap is a disclosed product limitation rather than a temporary source failure', async () => {
+test('seller earnings scale past 500 listings without an artificial listing cap', async () => {
   for (let index = 0; index < 501; index += 1) {
     state.tables.api_listings.push(listing(pagedPurchaseId(index), alice.address, `Seller API ${index}`))
   }
   const result = await getWalletTransactions(alice.address, { filter: 'earnings', limit: 25, page: 1 }, createServiceClient() as never)
-  assert.deepEqual(result.limitations, ['seller_listing_cap'])
+  assert.deepEqual(result.limitations, [])
   assert.deepEqual(result.degradedSources, [])
-  assert.match(render({ history: result }), /Seller history is limited to 500 owned listings/)
+  assert.doesNotMatch(render({ history: result }), /Seller history is limited to 500 owned listings/)
   assert.doesNotMatch(render({ history: result }), /earnings.*temporarily unavailable/i)
 })
 

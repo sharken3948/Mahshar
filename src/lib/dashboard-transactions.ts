@@ -6,8 +6,6 @@ import { createServiceClient } from '@/lib/supabase/server'
 export const TRANSACTION_DEFAULT_LIMIT = 25
 export const TRANSACTION_MAX_LIMIT = 50
 export const TRANSACTION_MAX_PAGE = 10
-const MAX_SELLER_LISTINGS = 500
-const LISTING_QUERY_CHUNK = 100
 
 export type TransactionFilter = 'all' | 'purchases' | 'earnings' | 'withdrawals'
 export type TransactionType = 'api_purchase' | 'seller_earning' | 'withdrawal'
@@ -302,11 +300,15 @@ export async function getWalletTransactions(
   const needsEarnings = filter === 'all' || filter === 'earnings'
   const needsWithdrawals = filter === 'all' || filter === 'withdrawals'
 
-  const [buyerResult, listingsResult, withdrawalsResult] = await Promise.all([
+  const [buyerResult, earningsResult, withdrawalsResult] = await Promise.all([
     needsPurchases ? safeQuery<Row[]>(() => db.from('purchases')
       .select('id, api_id, buyer_wallet, amount_usdc, seller_share_usdc, tx_hash, settlement_attempt_id, created_at, api_listings(name)')
       .eq('buyer_wallet', wallet).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(sourceLimit)) : Promise.resolve({ data: [], error: null }),
-    needsEarnings ? safeQuery<Row[]>(() => db.from('api_listings').select('id, name').ilike('seller_wallet', wallet).limit(MAX_SELLER_LISTINGS + 1)) : Promise.resolve({ data: [], error: null }),
+    needsEarnings ? safeQuery<Row[]>(() => db.from('purchases')
+      .select('id, api_id, amount_usdc, seller_share_usdc, tx_hash, settlement_attempt_id, created_at, api_listings!inner(name)')
+      .eq('api_listings.seller_wallet', wallet)
+      .not('seller_share_usdc', 'is', null)
+      .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(sourceLimit)) : Promise.resolve({ data: [], error: null }),
     needsWithdrawals ? safeQuery<Row[]>(() => db.from('seller_withdrawals')
       .select('id, seller_wallet, amount_usdc, net_amount_usdc, gas_cost_usdc, status, mint_tx_hash, gateway_transfer_id, created_at, minted_at')
       .ilike('seller_wallet', wallet).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(sourceLimit)) : Promise.resolve({ data: [], error: null }),
@@ -315,33 +317,13 @@ export async function getWalletTransactions(
   const degraded = new Set<TransactionHistory['degradedSources'][number]>()
   const limitations = new Set<TransactionHistory['limitations'][number]>()
   if (buyerResult.error) degraded.add('purchases')
-  if (listingsResult.error) degraded.add('earnings')
+  if (earningsResult.error) degraded.add('earnings')
   if (withdrawalsResult.error) degraded.add('withdrawals')
-
-  const listings = (listingsResult.data ?? []).slice(0, MAX_SELLER_LISTINGS)
-  if ((listingsResult.data?.length ?? 0) > MAX_SELLER_LISTINGS) limitations.add('seller_listing_cap')
-  const listingIds = listings.flatMap(row => safeId(row.id) ?? [])
-  const nameByListing = new Map(listings.flatMap(row => {
-    const id = safeId(row.id)
-    return id ? [[id, safeText(row.name, 'Seller earning')] as const] : []
-  }))
-  let earningsResult: QueryResult<Row[]> = { data: [], error: null }
-  if (needsEarnings && !listingsResult.error && listingIds.length > 0) {
-    const chunks = Array.from({ length: Math.ceil(listingIds.length / LISTING_QUERY_CHUNK) }, (_, index) =>
-      listingIds.slice(index * LISTING_QUERY_CHUNK, (index + 1) * LISTING_QUERY_CHUNK))
-    const results = await Promise.all(chunks.map(ids => safeQuery<Row[]>(() => db.from('purchases')
-      .select('id, api_id, amount_usdc, seller_share_usdc, tx_hash, settlement_attempt_id, created_at')
-      .in('api_id', ids).not('seller_share_usdc', 'is', null)
-      .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(sourceLimit))))
-    if (results.some(result => result.error)) degraded.add('earnings')
-    earningsResult = { data: results.flatMap(result => result.data ?? []), error: null }
-  }
 
   const purchaseRows: Row[] = (buyerResult.data ?? []).map(row => ({ ...row, __kind: 'purchase' }))
   const earningRows: Row[] = (earningsResult.data ?? []).map(row => ({
     ...row,
     __kind: 'earning',
-    api_listings: { name: nameByListing.get(String(row.api_id).toLowerCase()) ?? 'Seller earning' },
   }))
   const withdrawalRows: Row[] = (withdrawalsResult.data ?? []).map(row => ({ ...row, __kind: 'withdrawal' }))
   const preliminary = sortTransactionRecords([

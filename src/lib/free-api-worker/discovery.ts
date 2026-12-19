@@ -126,7 +126,9 @@ export function specificationEndpoints(raw: string, documentUrl: string): string
     }
     return ref(value, depth + 1)
   }
-  const servers = Array.isArray(spec.servers) ? spec.servers : spec.host ? [{ url: `https://${spec.host}${spec.basePath ?? ''}` }] : [{ url: '/' }]
+  const inferredServer = /(?:openapi|swagger)\.(?:json|ya?ml)$/i.test(new URL(documentUrl).pathname)
+    ? new URL('./', documentUrl).href : '/'
+  const servers = Array.isArray(spec.servers) ? spec.servers : spec.host ? [{ url: `https://${spec.host}${spec.basePath ?? ''}` }] : [{ url: inferredServer }]
   const found: string[] = []
   for (const [path, rawItem] of Object.entries(spec.paths ?? {})) {
     const item = ref(rawItem as Obj), operation = ref(item.get)
@@ -183,6 +185,7 @@ export function examples(page: Page, provider: Lead): string[] {
   }
   for (const match of page.body.matchAll(/<input\b(?=[^>]*(?:readonly|(?:id|name)=["'][^"']*(?:api|endpoint|url)))[^>]*\bvalue=["'](https:\/\/[^"']+)["'][^>]*>/gi)) urls.push(text(match[1]))
   const documented = new Set(urls.map(canonical))
+  const linkedExplicit = new Set<string>()
   const hostedDocs = new URL(provider.docs).hostname.endsWith('.github.io') || ['github.com','githubusercontent.com','readme.io','readthedocs.io','gitbook.io','gitbook.com','postman.com','postman.co','postman.io','stoplight.io','zenn.dev'].includes(domain(provider.docs))
   const selectedBase = page.body.match(/<select\b[^>]*\bid=["']baseUrl["'][^>]*>([\s\S]*?)<\/select>/i)?.[1]
     ?.match(/<option\b[^>]*value=["'](https:\/\/[^"']+)["']/i)?.[1]
@@ -201,14 +204,28 @@ export function examples(page: Page, provider: Lead): string[] {
   // A JSON link can be a partner review, build configuration or download.
   // Admit linked data only when its visible label documents an API/data response.
   for (const match of page.body.matchAll(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)) {
-    if (!/\b(?:json|csv|api endpoint|json endpoint|data endpoint)\b/i.test(text(match[2]))) continue
+    const label = text(match[2]).replace(/\s+/g, ' ').trim()
+    const raw = match[1].replace(/&amp;/g, '&').replace(/^http:\/\//i, 'https://')
     try {
-      const url = new URL(text(match[1]),page.url).href
-      if (domain(url) === domain(provider.docs)) urls.push(url)
+      const url = new URL(raw, page.url).href
+      const path = new URL(url).pathname
+      const sameProvider = domain(url) === domain(provider.docs)
+      const explicitDataLink = /\b(?:json|csv|api endpoint|json endpoint|data endpoint)\b/i.test(label)
+      // Many older catalog entries link a concrete request as ordinary prose:
+      // CountryAPI uses a GitHub Pages README, FunTranslations links /api/foo,
+      // and goQR links its API on api.qrserver.com. These are explicit provider
+      // documentation hyperlinks, not guessed host/path probes. Keep the same
+      // safeEndpoint/credential/robots/functional gates downstream.
+      const apiShapedLink = /(?:^|\/)(?:api|v\d+)(?:\/|$)/i.test(path)
+        || /^api\./i.test(new URL(url).hostname)
+        || /\b(?:GET|API endpoint|JSON endpoint|data endpoint|API example|request example)\b/i.test(label)
+      if (safeEndpoint(url) && (sameProvider && explicitDataLink || apiShapedLink && !/(?:\/docs?|\/documentation|\/reference|\/terms|\/privacy)(?:\/|$)/i.test(path))) {
+        urls.push(url); linkedExplicit.add(canonical(url) ?? url)
+      }
     } catch { /* malformed documentation link */ }
   }
   return [...new Set(urls.map(canonical).filter((url): url is string => !!url && safeEndpoint(url)
-    && (providerDocument(url,provider.docs) || providerDocument(url,page.url) && !page.url.includes('freepublicapis.com/') || hostedDocs && documented.has(url))
+    && (linkedExplicit.has(url) || providerDocument(url,provider.docs) || providerDocument(url,page.url) && !page.url.includes('freepublicapis.com/') || hostedDocs && documented.has(url))
     && !/\.(?:js|py|rb|sh|go|rs|ts|css|png|jpg|svg|gif|md|ya?ml|html|pdf|zip|tar|gz|http)$/i.test(new URL(url).pathname)
     && !/(?:\/docs|\/documentation|\/terms|\/privacy|\/pricing|\/license)(?:\/|$)/i.test(new URL(url).pathname)
     && (new URL(url).pathname !== '/' || /\b(?:GET|fetch|curl|requests.get)\b/i.test(plain))))]
@@ -272,7 +289,7 @@ export async function documentation(item: Lead, network: Network): Promise<{ pag
           && /(?:openapi|swagger|\/docs(?:\/|$)|documentation|\/[\w-]*api(?:\/|$)|quickstart|examples|reference)/i.test(link)
           && (!endpoints.size || /openapi|swagger|api-docs|api[_-]?spec/i.test(link))
           && !/\.(?:js|css|svg|png|jpg)$/i.test(new URL(link).pathname)) : []
-        const configured = [...page.body.matchAll(/(?:spec-url\s*=|\b(?:url|configUrl|openapi|swagger)["']?\s*:|\bfetch\s*\()\s*["']([^"']+)['"]/gi)]
+        const configured = [...page.body.matchAll(/(?:spec-url\s*=|data-url\s*=|\b(?:url|configUrl|openapi|swagger)["']?\s*:|\bfetch\s*\()\s*["']([^"']+)['"]/gi)]
           .flatMap(match => { try {
             // Documentation generators may append an operation selector to a spec
             // reference. That selector is not part of the document's URL.
@@ -318,7 +335,11 @@ export async function documentation(item: Lead, network: Network): Promise<{ pag
     } catch (error) { failure ??= error }
   }
   for (const endpoint of item.endpoints ?? []) {
-    // Recovered/example endpoints must occur in fetched documentation, never invented.
+    // Recovered/catalogue endpoints must occur verbatim in fetched evidence,
+    // never be invented. A government catalogue may host the metadata on one
+    // domain and the actual public data service on another, so the exact
+    // evidence match is the authority here; safeEndpoint and live evaluation
+    // still apply before any candidate can pass.
     const documented = pages.find(page => text(page.body).includes(endpoint))
     if (documented && safeEndpoint(endpoint)) { endpoints.add(endpoint); endpointDocs[endpoint] = documented.url }
   }
