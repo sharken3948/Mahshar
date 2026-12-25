@@ -62,7 +62,7 @@ function buildPaymentRequirements(networkId: NetworkId, sellerPriceUsd: number) 
     asset: chain.usdc,
     amount: buyerAmount.toString(),
     payTo: PLATFORM_ADDRESS,
-    maxTimeoutSeconds: 345600,
+    maxTimeoutSeconds: 604900,
     extra: {
       name: 'GatewayWalletBatched',
       version: '1',
