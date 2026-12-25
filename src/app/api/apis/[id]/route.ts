@@ -7,6 +7,7 @@ import { assertWalletClaim, OPERATION_AUTH_HEADER } from '@/lib/marketplace/oper
 import { credentialProxyAllowed, SENSITIVE_CONFIGURATION, matchListingConfiguration, normalizeExpectedStatusCodes, expectedCodesEqual } from '@/lib/marketplace/listing-security'
 import { listingContractMetadata } from '@/lib/marketplace/listing-contract-metadata'
 import { validateListingRequestContract } from '@/lib/marketplace/request-contract'
+import { FOREIGN_KEY_VIOLATION, listingHistory, softDeleteAvailable } from '@/lib/marketplace/listing-deletion'
 import { workerListingInput } from '@/lib/free-api-worker/listing'
 
 export const runtime = 'nodejs'
@@ -147,7 +148,10 @@ export const PATCH = withWalletSession(async (request: NextRequest, wallet: stri
   if (patch.is_active === true && !credentialProxyAllowed(updated)) {
     return NextResponse.json({ error: 'Verify the endpoint before activation' }, { status: 409 })
   }
-  const { data, error } = await matchListingConfiguration(db.from('api_listings').update(patch).eq('id', id).ilike('seller_wallet', wallet), listing).select('id')
+  let update = matchListingConfiguration(db.from('api_listings').update(patch).eq('id', id).ilike('seller_wallet', wallet), listing)
+  // requireListingOwner already rejects deleted listings; this also covers a delete that lands in between.
+  if (softDeleteAvailable(listing)) update = update.is('deleted_at', null)
+  const { data, error } = await update.select('id')
   if (error) return NextResponse.json({ error: 'Listing update failed' }, { status: 500 })
   if (!data?.length) return NextResponse.json({ error: 'Listing changed; reload before editing' }, { status: 409 })
   return NextResponse.json({ success: true })
@@ -156,10 +160,39 @@ export const PATCH = withWalletSession(async (request: NextRequest, wallet: stri
 export const DELETE = withWalletSession(async (request: NextRequest, wallet: string, { params }: Context) => {
   const { id } = await params
   const db = createServiceClient()
-  await requireListingOwner(db, id, wallet)
+  const listing = await requireListingOwner(db, id, wallet)
   const body = await request.json().catch(() => ({}))
   assertWalletClaim(body.seller_wallet, wallet)
-  const { error } = await db.from('api_listings').delete().eq('id', id).ilike('seller_wallet', wallet)
-  if (error) return NextResponse.json({ error: 'Listing deletion failed' }, { status: 500 })
-  return NextResponse.json({ success: true })
+  const logFailure = (step: string, error: { code?: string; message?: string }) =>
+    console.error('[listing-delete]', step, 'failed:', id, error.code ?? 'unknown', error.message ?? '')
+
+  const history = await listingHistory(db, id)
+  if (history.error) {
+    logFailure('history check', history.error)
+    return NextResponse.json({ error: 'The listing history could not be checked, so nothing was deleted. Please try again.' }, { status: 503 })
+  }
+  if (!history.exists) {
+    const { error } = await db.from('api_listings').delete().eq('id', id).ilike('seller_wallet', wallet)
+    if (!error) return NextResponse.json({ success: true, deletion: 'permanent', message: 'Listing deleted.' })
+    if (error.code !== FOREIGN_KEY_VIOLATION) {
+      logFailure('delete', error)
+      return NextResponse.json({ error: 'The database could not delete this listing. Nothing was changed. Please try again.' }, { status: 500 })
+    }
+  }
+
+  // Calls, payments or settlements still reference the row, so hide it instead of removing it.
+  if (!softDeleteAvailable(listing)) {
+    logFailure('soft delete', { code: '42703', message: 'api_listings.deleted_at is missing; run the soft delete migration' })
+    return NextResponse.json({ error: 'This listing has call or payment history and cannot be deleted yet. Nothing was changed. You can deactivate it instead.' }, { status: 409 })
+  }
+  const { data, error } = await db.from('api_listings')
+    .update({ deleted_at: new Date().toISOString(), is_active: false })
+    .eq('id', id).ilike('seller_wallet', wallet).is('deleted_at', null).select('id')
+  if (error) {
+    logFailure('soft delete', error)
+    return NextResponse.json({ error: 'This listing has call or payment history and the database refused to hide it. Nothing was changed. You can deactivate it instead.' }, { status: 500 })
+  }
+  if (!data?.length) return NextResponse.json({ error: 'Listing not found' }, { status: 404 })
+  return NextResponse.json({ success: true, deletion: 'hidden',
+    message: 'Listing deleted. Its past sales, earnings and buyer receipts are kept.' })
 })

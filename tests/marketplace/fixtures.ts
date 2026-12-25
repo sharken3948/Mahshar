@@ -8,7 +8,8 @@ export const bob = privateKeyToAccount(`0x${'22'.repeat(32)}`)
 export const origin = 'https://mahshar.xyz'
 export const state = { tables: {} as Record<string, Record<string, any>[]>, upstream: 0, settled: 0,
   rateLimitError: false, rateLimitAllowed: true, failApiCallInsert: false, failApiCallRead: false, pruneCalls: 0, pruneResult: 0,
-  failListingInsert: false, urlValidationCalls: 0, queryInSizes: [] as number[],
+  failListingInsert: false, deletedAtColumn: true, listingDeleteError: null as { code: string; message: string } | null,
+  listingUpdateError: null as { code: string; message: string } | null, urlValidationCalls: 0, queryInSizes: [] as number[],
   dashboardRpcCalls: [] as string[], dashboardStatistics: null as Record<string, unknown> | null,
   dashboardCallGroups: null as Record<string, unknown> | null,
   dashboardEarningsByApi: null as Record<string, unknown> | null,
@@ -17,6 +18,7 @@ export function reset() {
   state.upstream = 0; state.settled = 0; state.urlValidationCalls = 0
   state.rateLimitError = false; state.rateLimitAllowed = true
   state.failApiCallInsert = false; state.failApiCallRead = false; state.failListingInsert = false
+  state.deletedAtColumn = true; state.listingDeleteError = null; state.listingUpdateError = null
   state.queryInSizes = []; state.dashboardRpcCalls = []; state.dashboardStatistics = null; state.dashboardCallGroups = null; state.dashboardEarningsByApi = null
   state.pruneCalls = 0; state.pruneResult = 0
   state.authPruneCalls = 0; state.authPruneResult = { challenges: 0, sessions: 0 }
@@ -75,8 +77,9 @@ class Query {
     this.predicates.push(r => pattern.test(String(r[key]))); return this
   }
   filter(key: string, op: string, value: unknown) { return op === 'is' ? this.is(key, value) : this.eq(key, value) }
-  is(key: string, value: unknown) { this.predicates.push(r => (r[key] ?? null) === value); return this }
-  not(key: string, _op: string, value: unknown) { this.predicates.push(r => (r[key] ?? null) !== value); return this }
+  usesDeletedAt = false
+  is(key: string, value: unknown) { this.usesDeletedAt ||= key === 'deleted_at'; this.predicates.push(r => (r[key] ?? null) === value); return this }
+  not(key: string, _op: string, value: unknown) { this.usesDeletedAt ||= key === 'deleted_at'; this.predicates.push(r => (r[key] ?? null) !== value); return this }
   in(key: string, values: unknown[]) {
     if ((this.table === 'purchases' && key === 'api_id') || (this.table === 'api_calls' && key === 'api_id')) state.queryInSizes.push(values.length)
     this.predicates.push(r => values.includes(r[key])); return this
@@ -97,6 +100,18 @@ class Query {
       return Promise.resolve({ data: null, error: { code: 'XX000', message: 'sensitive storage detail' } }).then(resolve)
     }
     let table = state.tables[this.table] ?? []
+    if (this.table === 'api_listings') {
+      const fail = (error: { code: string; message: string }) => Promise.resolve({ data: null, error, count: null }).then(resolve)
+      if (this.usesDeletedAt && !state.deletedAtColumn) return fail({ code: '42703', message: 'column api_listings.deleted_at does not exist' })
+      if (this.mutation?.kind === 'update' && state.listingUpdateError) return fail(state.listingUpdateError)
+      if (this.mutation?.kind === 'delete') {
+        if (state.listingDeleteError) return fail(state.listingDeleteError)
+        // The real references have no ON DELETE action, so Postgres refuses the delete.
+        const referenced = table.filter(r => this.predicates.every(p => p(r))).some(r =>
+          ['api_calls', 'purchases', 'x402_settlement_attempts'].some(name => (state.tables[name] ?? []).some(row => row.api_id === r.id)))
+        if (referenced) return fail({ code: '23503', message: 'update or delete on table "api_listings" violates foreign key constraint' })
+      }
+    }
     if (this.mutation?.kind === 'insert') {
       if (this.table === 'api_listings' && state.failListingInsert) {
         return Promise.resolve({ data: null, error: { code: 'XX000', message: 'sensitive database detail' } }).then(resolve)
@@ -127,7 +142,7 @@ class Query {
     if (this.mutation?.kind === 'delete') state.tables[this.table] = table.filter(r => !rows.includes(r))
     rows = rows.map(r => {
       const selected = this.columns === '*' || this.columns.includes('(')
-        ? structuredClone(r)
+        ? { ...(this.table === 'api_listings' && this.columns === '*' && state.deletedAtColumn ? { deleted_at: null } : {}), ...structuredClone(r) }
         : Object.fromEntries(this.columns.split(',').map(k => [k.trim(), structuredClone(r[k.trim()])]))
       if (this.columns.includes('api_listings!inner(')) {
         const listing = (state.tables.api_listings ?? []).find(candidate => candidate.id === r.api_id)

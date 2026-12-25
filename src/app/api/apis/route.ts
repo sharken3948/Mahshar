@@ -7,6 +7,7 @@ import { encryptKey } from '@/lib/crypto';
 import { validateEndpointUrl } from '@/lib/url-validation';
 import { isValidWalletAddress } from '@/lib/wallet-validation';
 import { normalizeExpectedStatusCodes } from '@/lib/marketplace/listing-security';
+import { isDeletedListing, notDeleted } from '@/lib/marketplace/listing-deletion'
 import { PUBLIC_LISTING_COLUMNS, publicListing } from '@/lib/marketplace/public-listing';
 import { listingContractMetadata } from '@/lib/marketplace/listing-contract-metadata';
 import { SUPPORTED_LISTING_METHODS, validateListingRequestContract } from '@/lib/marketplace/request-contract';
@@ -30,37 +31,46 @@ export const GET = marketplaceErrors(async (request: NextRequest) => {
     assertWalletClaim(sellerWallet, authorizedWallet)
   }
 
-  let query = supabase
-    .from('api_listings')
-    .select(`${PUBLIC_LISTING_COLUMNS}, endpoint_url, auth_param_name`)
-
-  if (!sellerWallet) {
-    query = query.eq('is_active', true)
-  } else if (!isValidWalletAddress(sellerWallet)) {
+  if (sellerWallet && !isValidWalletAddress(sellerWallet)) {
     return NextResponse.json({ error: 'Invalid seller_wallet address' }, { status: 400 });
   }
 
-  const category = searchParams.get('category')
-  if (category && category !== 'All') {
-    query = query.eq('category', category)
+  const listings = (hideDeleted: boolean) => {
+    let query = supabase
+      .from('api_listings')
+      .select(`${PUBLIC_LISTING_COLUMNS}, endpoint_url, auth_param_name`)
+
+    if (!sellerWallet) {
+      query = query.eq('is_active', true)
+    } else if (hideDeleted) {
+      query = query.is('deleted_at', null)
+    }
+
+    const category = searchParams.get('category')
+    if (category && category !== 'All') {
+      query = query.eq('category', category)
+    }
+
+    const q = searchParams.get('q')
+    if (q) {
+      query = query.ilike('name', `%${q}%`)
+    }
+
+    if (sellerWallet) {
+      query = query.ilike('seller_wallet', sellerWallet)
+    }
+
+    const limit = searchParams.get('limit')
+    if (limit) {
+      const parsedLimit = parseInt(limit, 10)
+      if (isFinite(parsedLimit) && parsedLimit > 0) query = query.limit(Math.min(parsedLimit, 100))
+    }
+
+    return query.order('created_at', { ascending: false })
   }
 
-  const q = searchParams.get('q')
-  if (q) {
-    query = query.ilike('name', `%${q}%`)
-  }
-
-  if (sellerWallet) {
-    query = query.ilike('seller_wallet', sellerWallet)
-  }
-
-  const limit = searchParams.get('limit')
-  if (limit) {
-    const parsedLimit = parseInt(limit, 10)
-    if (isFinite(parsedLimit) && parsedLimit > 0) query = query.limit(Math.min(parsedLimit, 100))
-  }
-
-  const { data, error } = await query.order('created_at', { ascending: false })
+  // Active listings are never deleted, so only the seller's own list needs the filter.
+  const { data, error } = await (sellerWallet ? notDeleted(listings) : listings(false))
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   const rows = (data ?? []) as unknown as Record<string, unknown>[]
   const audited = rows.map(row => ({ row, contract: validateListingRequestContract(row as Parameters<typeof validateListingRequestContract>[0]) }))
@@ -178,6 +188,7 @@ export const POST = withWalletSession(async (request: NextRequest, authenticated
   if (workerInput) {
     const { data: existing, error } = await createServiceClient().from('api_listings').select('*').eq('free_worker_candidate_id', workerId).maybeSingle()
     if (error) return NextResponse.json({ error: 'Listing lookup failed' }, { status: 503 })
+    if (existing && isDeletedListing(existing)) return NextResponse.json({ error: 'This listing was deleted and cannot be published again.' }, { status: 409 })
     if (existing) return matchesWorkerListing(existing, workerInput)
       ? NextResponse.json({ id: existing.id }, { status: 200 })
       : NextResponse.json({ error: 'Existing listing differs from selection; review it in Seller.' }, { status: 409 })
@@ -216,7 +227,7 @@ export const POST = withWalletSession(async (request: NextRequest, authenticated
 
   if (error && workerInput) {
     const { data: existing } = await supabase.from('api_listings').select('*').eq('free_worker_candidate_id', workerId).maybeSingle()
-    if (existing && matchesWorkerListing(existing, workerInput)) return NextResponse.json({ id: existing.id })
+    if (existing && !isDeletedListing(existing) && matchesWorkerListing(existing, workerInput)) return NextResponse.json({ id: existing.id })
   }
   if (error) return NextResponse.json({ error: 'Listing creation failed' }, { status: 500 });
   return NextResponse.json({ id: data.id }, { status: 201 });

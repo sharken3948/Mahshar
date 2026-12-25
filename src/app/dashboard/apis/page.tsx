@@ -50,6 +50,8 @@ export default function ApisDashboardPage() {
     setDeleteConfirmText,
     apiActionError,
     setApiActionError,
+    apiActionNotice,
+    setApiActionNotice,
     viewApiModal,
     setViewApiModal,
     viewApiResponse,
@@ -124,6 +126,7 @@ export default function ApisDashboardPage() {
             {(listingPage.total > 0 || listingsFiltered) && <ListingToolbar search={listingQuery.search} status={listingQuery.status} onSearch={searchListings} onStatus={status => setListingQuery(query => ({ ...query, status, page: 1 }))} />}
             {listings.error && <p className={styles.listingMessage} role="alert">{listings.error} <button type="button" onClick={() => { void listings.refresh() }}>Try again</button></p>}
             {apiActionError && deletingApiId === null && <p className={styles.listingMessage} role="alert">{apiActionError} <button type="button" onClick={() => setApiActionError(null)}>Dismiss</button></p>}
+            {apiActionNotice && <p className={styles.listingMessage} role="status">{apiActionNotice} <button type="button" onClick={() => setApiActionNotice(null)}>Dismiss</button></p>}
             {listingPage.total === 0 && listingsFiltered ? (
               <div className={styles.apiEmptyState}><p className="text-[#6B7280] text-sm">No APIs match your search or filter.</p></div>
             ) : listingPage.total === 0 ? (
@@ -223,7 +226,7 @@ function ActivityTable({ title, empty, groups, buyer, onDetails, onView }: { tit
 }
 
 function DeleteModal({ apiName, value, setValue, apiActionError, onClose, onDelete }: { apiName: string; value: string; setValue: (value: string) => void; apiActionError: string | null; onClose: () => void; onDelete: () => Promise<void> }) {
-  return <Modal narrow onClose={onClose}><div className="px-6 py-4 border-b border-[#2775CA]"><span className="font-bold text-[#0D0D0D]">Delete API</span></div><div className="px-6 py-5 space-y-4"><p className="text-sm text-[#0D0D0D]">Are you sure you want to delete <span className="font-bold">&apos;{apiName}&apos;</span>? This action cannot be undone.</p><Field label="Type DELETE to confirm"><input value={value} onChange={e => setValue(e.target.value)} placeholder="DELETE" className={inputCls} /></Field>{apiActionError && <p className="text-xs text-[#DC2626]">{apiActionError}</p>}</div><div className="px-6 py-4 border-t border-[#2775CA] flex gap-3 justify-end"><button onClick={onClose} className="px-4 py-2 rounded-lg text-sm font-medium border border-[#2775CA] text-[#6B7280]">Cancel</button><button onClick={() => { void onDelete() }} disabled={value !== 'DELETE'} className="px-4 py-2 rounded-lg text-sm font-medium bg-[#DC2626] text-white disabled:opacity-50">Delete</button></div></Modal>
+  return <Modal narrow onClose={onClose}><div className="px-6 py-4 border-b border-[#2775CA]"><span className="font-bold text-[#0D0D0D]">Delete API</span></div><div className="px-6 py-5 space-y-4"><p className="text-sm text-[#0D0D0D]">Are you sure you want to delete <span className="font-bold">&apos;{apiName}&apos;</span>? This action cannot be undone. Your earnings and past sales records are kept.</p><Field label="Type DELETE to confirm"><input value={value} onChange={e => setValue(e.target.value)} placeholder="DELETE" className={inputCls} /></Field>{apiActionError && <p className="text-xs text-[#DC2626]">{apiActionError}</p>}</div><div className="px-6 py-4 border-t border-[#2775CA] flex gap-3 justify-end"><button onClick={onClose} className="px-4 py-2 rounded-lg text-sm font-medium border border-[#2775CA] text-[#6B7280]">Cancel</button><button onClick={() => { void onDelete() }} disabled={value !== 'DELETE'} className="px-4 py-2 rounded-lg text-sm font-medium bg-[#DC2626] text-white disabled:opacity-50">Delete</button></div></Modal>
 }
 
 function BuyDetailsModal({ group, onClose }: { group: { name: string; calls: Array<{ id: string; created_at: string; latency_ms: number; success: boolean }> }; onClose: () => void }) { return <Modal wide onClose={onClose}><ModalTitle title={`${group.name}: Call History`} onClose={onClose} /><CallTable calls={group.calls} /></Modal> }

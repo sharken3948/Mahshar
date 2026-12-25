@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/server'
 import { aggregateSellerStatistics, paidCallCount, paginateSellerEarningsByApi, SELLER_EARNINGS_BY_API_PAGE_SIZE, type SellerPurchaseRow, type SellerWithdrawalRow } from '@/lib/marketplace/seller-statistics'
 import { PUBLIC_LISTING_COLUMNS, publicListing } from '@/lib/marketplace/public-listing'
+import { deletedListingCount, notDeleted } from '@/lib/marketplace/listing-deletion'
 import { withWalletSession } from '@/lib/marketplace/server'
 import { assertWalletClaim } from '@/lib/marketplace/operation-authorization'
 import { boundedLimit, boundedPage, DASHBOARD_API_STATS_PAGE_SIZE, DASHBOARD_LISTING_PAGE_SIZE, requestedApiIds } from '@/lib/dashboard-read-access'
@@ -29,28 +30,13 @@ async function readSellerListings(
   page: ListingPage | null,
   apiIds: string[] | null,
 ) {
-  if (apiIds) {
-    return await supabase
-      .from('api_listings')
-      .select(PUBLIC_LISTING_COLUMNS)
-      .ilike('seller_wallet', sellerWallet)
-      .in('id', apiIds)
-      .order('created_at', { ascending: false })
-  }
-  if (!page) {
-    return await supabase
-      .from('api_listings')
-      .select(PUBLIC_LISTING_COLUMNS)
-      .ilike('seller_wallet', sellerWallet)
-      .order('created_at', { ascending: false })
-  }
-  return await supabase
-    .from('api_listings')
-    .select(PUBLIC_LISTING_COLUMNS)
-    .ilike('seller_wallet', sellerWallet)
-    .order('created_at', { ascending: false })
-    .order('id', { ascending: false })
-    .range(page.offset, page.offset + page.limit)
+  return await notDeleted(hideDeleted => {
+    let query = supabase.from('api_listings').select(PUBLIC_LISTING_COLUMNS).ilike('seller_wallet', sellerWallet)
+    if (hideDeleted) query = query.is('deleted_at', null)
+    if (apiIds) query = query.in('id', apiIds)
+    query = query.order('created_at', { ascending: false })
+    return apiIds || !page ? query : query.order('id', { ascending: false }).range(page.offset, page.offset + page.limit)
+  })
 }
 
 function listingPageMeta(rows: Row[], page: ListingPage | null) {
@@ -121,11 +107,15 @@ export const GET = withWalletSession(async (request: NextRequest, authorizedWall
 
   if (aggregatesEnabled) {
     const requestedIds = selectedApiIds ?? safeListings.map(listing => String(listing.id))
-    const { data: aggregate, error: aggregateError } = await supabase.rpc('dashboard_seller_statistics_for_apis', {
-      p_seller_wallet: sellerWallet,
-      p_api_ids: requestedIds,
-    })
-    if (aggregateError || !aggregate || typeof aggregate !== 'object' || Array.isArray(aggregate)) {
+    // The aggregate deliberately covers deleted listings so earnings stay complete; only the listing count excludes them.
+    const [{ data: aggregate, error: aggregateError }, deletedCount] = await Promise.all([
+      supabase.rpc('dashboard_seller_statistics_for_apis', {
+        p_seller_wallet: sellerWallet,
+        p_api_ids: requestedIds,
+      }),
+      deletedListingCount(supabase, sellerWallet),
+    ])
+    if (deletedCount === null || aggregateError || !aggregate || typeof aggregate !== 'object' || Array.isArray(aggregate)) {
       return NextResponse.json({ error: 'Seller statistics unavailable' }, { status: 503 })
     }
     const summary = aggregate as Record<string, unknown>
@@ -149,7 +139,7 @@ export const GET = withWalletSession(async (request: NextRequest, authorizedWall
       in_flight_withdrawals: result.in_flight_withdrawals,
       withdrawable_balance: result.withdrawable_balance,
       total_calls: result.total_calls,
-      listing_count: result.listing_count,
+      listing_count: Math.max(0, result.listing_count - deletedCount),
       active_listing_count: result.active_listing_count,
       ...earningsPage,
       listings: safeListings,
@@ -157,15 +147,16 @@ export const GET = withWalletSession(async (request: NextRequest, authorizedWall
     }, { headers: { 'Cache-Control': 'no-store' } })
   }
 
-  let sellerRows: Row[] = rawListings
-  if (page) {
-    const { data: allSellerRows, error: allSellerRowsError } = await supabase
-      .from('api_listings')
-      .select('id, name, is_active')
-      .ilike('seller_wallet', sellerWallet)
-    if (allSellerRowsError) return NextResponse.json({ error: 'Seller listings unavailable' }, { status: 500 })
-    sellerRows = (allSellerRows ?? []) as unknown as Row[]
-  }
+  // Earnings must include deleted listings, so the ledger rows are read without the deleted filter.
+  let sellerRowsQuery = supabase.from('api_listings').select('id, name, is_active').ilike('seller_wallet', sellerWallet)
+  if (selectedApiIds) sellerRowsQuery = sellerRowsQuery.in('id', selectedApiIds)
+  const [{ data: allSellerRows, error: allSellerRowsError }, deletedCount] = await Promise.all([
+    sellerRowsQuery,
+    page ? deletedListingCount(supabase, sellerWallet) : 0,
+  ])
+  if (allSellerRowsError || deletedCount === null) return NextResponse.json({ error: 'Seller listings unavailable' }, { status: 500 })
+  const sellerRows = (allSellerRows ?? []) as unknown as Row[]
+  const listingCount = page ? Math.max(0, sellerRows.length - deletedCount) : rawListings.length
 
   const listingApiIds = sellerRows.map(row => String(row.id)).filter(Boolean)
   if (listingApiIds.length === 0) {
@@ -202,7 +193,7 @@ export const GET = withWalletSession(async (request: NextRequest, authorizedWall
     ...statistics,
     total_calls: paidCallCount(statistics),
     ...earningsPage,
-    listing_count: sellerRows.length,
+    listing_count: listingCount,
     active_listing_count: sellerRows.filter(row => row.is_active === true).length,
     listings: safeListings,
     ...(pagination ? { listings_page: pagination } : {}),

@@ -6,6 +6,7 @@ import { arcMainnet } from '@/lib/chains'
 import { createServiceClient } from '@/lib/supabase/server'
 import { MarketplaceError, OPERATION_AUTH_DOMAIN, OPERATION_AUTH_HEADER, OPERATION_AUTH_SECONDS,
   OPERATION_AUTH_TYPES, authorizationMessage, decodeAuthorizationProof, requestPayload } from './operation-authorization'
+import { isDeletedListing } from './listing-deletion'
 import { WALLET_SESSION_COOKIE } from './session-auth'
 
 export function marketplaceOrigin() {
@@ -96,5 +97,6 @@ export async function requireListingOwner(db: ReturnType<typeof createServiceCli
   if (error) throw new Error('Listing lookup failed')
   if (!data) throw new MarketplaceError('Listing not found', 404)
   if (String(data.seller_wallet).toLowerCase() !== wallet) throw new MarketplaceError('Not listing owner', 403)
+  if (isDeletedListing(data)) throw new MarketplaceError('Listing not found', 404)
   return data
 }

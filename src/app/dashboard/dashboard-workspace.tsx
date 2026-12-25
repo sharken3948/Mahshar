@@ -190,6 +190,7 @@ function useDashboardWorkspaceState() {
   const [deletingApiId, setDeletingApiId] = useState<string | null>(null)
   const [deleteConfirmText, setDeleteConfirmText] = useState('')
   const [apiActionError, setApiActionError] = useState<string | null>(null)
+  const [apiActionNotice, setApiActionNotice] = useState<string | null>(null)
   const [viewApiModal, setViewApiModal] = useState<{ apiId: string; apiName: string; method: string } | null>(null)
   const [viewApiResponse, setViewApiResponse] = useState<unknown>(null)
   const [viewApiLoading, setViewApiLoading] = useState(false)
@@ -614,6 +615,7 @@ function useDashboardWorkspaceState() {
       setReleaseError(null)
       setReleaseStep('idle')
       setWithdrawFlatFee(null)
+      setApiActionNotice(null)
       setApiActionError(null)
       setEditingApi(null)
       setShowEditModal(false)
@@ -949,20 +951,21 @@ function useDashboardWorkspaceState() {
     if (!deletingApiId || deleteConfirmText !== 'DELETE' || !address) return
     const wallet = address.toLowerCase()
     setApiActionError(null)
+    setApiActionNotice(null)
     try {
       const res = await authorizedFetch(`/api/apis/${deletingApiId}`, {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ seller_wallet: address }),
       })
+      const body = await res.json().catch(() => ({})) as { error?: string; message?: string }
       if (!isCurrentWallet(wallet)) return
       if (res.ok) {
+        setApiActionNotice(body.message ?? 'Listing deleted.')
         setMyApis(prev => prev.filter(a => a.id !== deletingApiId))
         setDeletingApiId(null)
         setDeleteConfirmText('')
       } else {
-        const body = await res.json().catch(() => ({})) as { error?: string }
-        if (!isCurrentWallet(wallet)) return
         setApiActionError(body.error ?? 'Failed to delete API')
       }
     } catch (err: unknown) {
@@ -976,6 +979,7 @@ function useDashboardWorkspaceState() {
     if (!address) return
     const wallet = address.toLowerCase()
     setApiActionError(null)
+    setApiActionNotice(null)
     try {
       if (!currentStatus && !verifiedAt) {
         const verification = await authorizedFetch(`/api/apis/${apiId}/verify`, { method: 'POST' })
@@ -1094,6 +1098,8 @@ function useDashboardWorkspaceState() {
     setDeleteConfirmText,
     apiActionError,
     setApiActionError,
+    apiActionNotice,
+    setApiActionNotice,
     viewApiModal,
     setViewApiModal,
     viewApiResponse,

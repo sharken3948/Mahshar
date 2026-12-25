@@ -52,6 +52,10 @@ class Query {
   ilike() { return this }
   in(_column, values) { this.ids = [...values]; return this }
   order() { return this }
+  is() { return this }
+  limit(value) { this.take = value; return this }
+  // Only the deleted-listing count uses not(); this fixture has no deleted listings.
+  not() { this.ids = []; this.deletedCount = true; return this }
   range(start, end) { this.start = start; this.end = end; return this }
   then(resolve, reject) {
     try {
@@ -59,9 +63,10 @@ class Query {
         ? this.ids ? selectedListings(this.ids) : Array.from({ length: scenario.listingCount }, (_, index) => listing(index))
         : []
       if (this.start !== null) rows = rows.slice(this.start, (this.end ?? rows.length) + 1)
-      const result = { data: rows, error: null }
+      const result = { data: rows, error: null, count: rows.length }
       observations.push({
-        kind: 'query',
+        kind: this.deletedCount ? 'deleted-count' : 'query',
+        take: this.take ?? null,
         table: this.table,
         inCount: this.ids?.length ?? null,
         range: this.start === null ? null : [this.start, this.end],

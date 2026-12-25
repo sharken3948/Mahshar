@@ -12,6 +12,8 @@ const origin = 'https://mahshar.xyz'
 const request = (path: string) => new NextRequest(origin + path)
 const body = async (response: Response) => ({ response, json: await response.json() as any })
 const query = () => observations.filter(item => item.kind === 'query')
+// The aggregate counts every row, so one extra single-row read counts deleted listings.
+const deletedCounts = () => observations.filter(item => item.kind === 'deleted-count')
 const rpcs = () => observations.filter(item => item.kind === 'rpc')
 
 test('statistics reads stay bounded for 0, 100, 109, 1,000, and 5,000 APIs', async () => {
@@ -23,6 +25,8 @@ test('statistics reads stay bounded for 0, 100, 109, 1,000, and 5,000 APIs', asy
     assert.equal(result.json.listing_count, count)
     assert.equal(result.json.listings.length, Math.min(count, 100))
     assert.equal(query().length, 1)
+    assert.deepEqual(deletedCounts().map(item => item.take), [1])
+    assert.equal(observations.length, 3)
     assert.deepEqual(query()[0].range, count === 0 ? [0, 100] : [0, 100])
     assert.ok((query()[0].responseBytes ?? 0) < 100_000)
     assert.equal(rpcs().length, 1)
@@ -53,6 +57,7 @@ test('statistics, earnings, and seller activity accept only the selected API IDs
   assert.deepEqual(stats.json.earnings_by_api.map((row: { api_id: string }) => row.api_id), ids)
   assert.equal(query().length, 1)
   assert.equal(query()[0].inCount, 3)
+  assert.equal(deletedCounts().length, 1)
   assert.equal(rpcs().length, 1)
   assert.equal(rpcs()[0].apiCount, 3)
   const statsRouteResponseBytes = Buffer.byteLength(JSON.stringify(stats.json))
@@ -77,7 +82,7 @@ test('statistics, earnings, and seller activity accept only the selected API IDs
   assert.equal(rpcs()[0].apiCount, 3)
   assert.equal(query().length, 0)
   console.log('TARGETED_SELECTION_MEASUREMENTS ' + JSON.stringify({
-    stats_database_requests: 2,
+    stats_database_requests: 3,
     stats_route_response_bytes: statsRouteResponseBytes,
     activity_database_requests: activityDatabaseRequests,
     activity_route_response_bytes: activityRouteResponseBytes,
