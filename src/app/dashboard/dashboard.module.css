@@ -189,6 +189,18 @@
 .listedApisTable :global(th:nth-child(3)) { width: 14%; }
 .listedApisTable :global(th:nth-child(4)) { width: 24%; }
 .listedApisTable :global(td > span) { display: inline-flex; min-height: 30px; align-items: center; line-height: 1.15; }
+.listingToolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 16px var(--card-padding); border-bottom: 1px solid #edf0f5; }
+.listingToolbar input { flex: 1 1 220px; max-width: 420px; }
+.listingToolbar input, .listingToolbar select, .listingPagination select { min-height: 36px; border: 1px solid #d5e0ec; border-radius: 9px; padding: 7px 12px; background: #fff; color: #33455e; font-size: 13px; }
+.listingToolbar label, .listingPagination label { display: flex; align-items: center; gap: 8px; color: #7a899c; font-size: 13px; }
+.listingMessage { margin: 16px var(--card-padding) 0; border: 1px solid #eadfbf; border-radius: 11px; padding: 12px 14px; background: #fffbef; color: #785f21; font-size: 13px; line-height: 1.55; }
+.listingMessage button { margin-left: 6px; font-weight: 700; text-decoration: underline; }
+.listingPagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 16px var(--card-padding); border-top: 1px solid #edf0f5; }
+.listingPagination > span { color: #7a899c; font-size: 13px; }
+.listingPagination nav { display: flex; flex-wrap: wrap; gap: 6px; }
+.listingPagination nav button { min-width: 36px; min-height: 36px; border: 1px solid #d5e0ec; border-radius: 9px; padding: 7px 12px; background: #fff; color: #45627f; font-size: 13px; font-weight: 700; }
+.listingPagination nav button:disabled { cursor: not-allowed; opacity: .45; }
+.listingPagination nav button[aria-current='page'] { border-color: #2775ca; background: #2775ca; color: #fff; }
 .apiEmptyState { margin: var(--card-padding); padding: clamp(28px, 2.2vw, 40px); border: 1px dashed #d9ddec; border-radius: 16px; background: #fafbfe; text-align: center; }
 .apiActionMenu { display: grid; justify-items: end; min-width: 42px; }
 .apiActionMenuTrigger { display: inline-grid; width: 36px; height: 36px; place-items: center; border: 1px solid #d8dfeb; border-radius: 10px; background: #fff; color: #53657c; font-size: 18px; font-weight: 700; letter-spacing: 2px; line-height: 1; transition: border-color .18s ease, background-color .18s ease, color .18s ease; }

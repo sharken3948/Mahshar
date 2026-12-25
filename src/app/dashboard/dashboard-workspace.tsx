@@ -155,8 +155,6 @@ function useDashboardWorkspaceState() {
   const [balanceStatus, setBalanceStatus] = useState<DashboardDataStatus>('idle')
   const [sellerListingCount, setSellerListingCount] = useState(0)
   const [activeSellerListingCount, setActiveSellerListingCount] = useState(0)
-  const [sellerListingsPage, setSellerListingsPage] = useState(1)
-  const [sellerListingsHasMore, setSellerListingsHasMore] = useState(false)
   const [sellerEarningsByApiLoading, setSellerEarningsByApiLoading] = useState(false)
   const [loading, setLoading] = useState(false)
   const [gatewayStats, setGatewayStats] = useState<GatewayStats | null>(null)
@@ -201,7 +199,6 @@ function useDashboardWorkspaceState() {
   const marketplaceRefreshInFlight = useRef(new Map<string, Promise<boolean>>())
   const gatewayRefreshInFlight = useRef(new Map<string, Promise<boolean>>())
   const sellerStatisticsInFlight = useRef(new Map<string, Promise<ReadOnlySellerStatistics | null>>())
-  const sellerListingsLoadInFlight = useRef(false)
   const sellerEarningsByApiLoadInFlight = useRef(false)
   const privateRequestControllers = useRef(new Map<string, Set<AbortController>>())
   const myApisRef = useRef<ApiListing[]>([])
@@ -327,8 +324,6 @@ function useDashboardWorkspaceState() {
       setActiveSellerListingCount(Number.isInteger(statistics.active_listing_count)
         ? statistics.active_listing_count!
         : safeListings.filter(listing => listing.is_active).length)
-      setSellerListingsPage(statistics.listings_page?.next_page ?? 1)
-      setSellerListingsHasMore(statistics.listings_page?.has_more === true)
       readOnlyApisRef.current = safeListings
       if (!privateSnapshotLoadedRef.current) {
         myApisRef.current = safeListings
@@ -385,29 +380,6 @@ function useDashboardWorkspaceState() {
       setSellerEarningsByApiLoading(false)
     }
   }, [address, isCurrentWallet, privateFetch, sellerEarnings])
-
-  const loadMoreSellerListings = useCallback(async () => {
-    if (!address || !sellerListingsHasMore || sellerListingsLoadInFlight.current) return false
-    const wallet = address.toLowerCase()
-    sellerListingsLoadInFlight.current = true
-    try {
-      const response = await privateFetch(wallet, `/api/seller/listings?seller_wallet=${wallet}&page=${sellerListingsPage}&limit=100`)
-      if (!response.ok) return false
-      const payload = await response.json() as { listings?: ReadOnlySellerListing[]; has_more?: boolean; next_page?: number | null }
-      if (!isCurrentWallet(wallet) || !Array.isArray(payload.listings)) return false
-      const additional = payload.listings.map(readOnlyApiListing)
-      const known = new Set(readOnlyApisRef.current.map(listing => listing.id))
-      const unique = additional.filter(listing => !known.has(listing.id))
-      readOnlyApisRef.current = [...readOnlyApisRef.current, ...unique]
-      myApisRef.current = [...myApisRef.current, ...unique]
-      setMyApis(previous => [...previous, ...unique.filter(listing => !previous.some(existing => existing.id === listing.id))])
-      setSellerListingsPage(payload.next_page ?? sellerListingsPage + 1)
-      setSellerListingsHasMore(payload.has_more === true)
-      return true
-    } finally {
-      sellerListingsLoadInFlight.current = false
-    }
-  }, [address, isCurrentWallet, privateFetch, sellerListingsHasMore, sellerListingsPage])
 
   const clearPrivateData = useCallback((wallet?: string) => {
     if (wallet && !isCurrentWallet(wallet)) return
@@ -610,10 +582,7 @@ function useDashboardWorkspaceState() {
       setSellerEarnings(null)
       setSellerListingCount(0)
       setActiveSellerListingCount(0)
-      setSellerListingsPage(1)
-      setSellerListingsHasMore(false)
       setSellerEarningsByApiLoading(false)
-      sellerListingsLoadInFlight.current = false
       sellerEarningsByApiLoadInFlight.current = false
       setSellCallGroups([])
       setGatewayStats(null)
@@ -1002,11 +971,13 @@ function useDashboardWorkspaceState() {
     }
   }
 
-  async function toggleActive(apiId: string, currentStatus: boolean) {
+  // Takes the row itself: the listing may be on any page, not only in the myApis preview.
+  async function toggleActive({ id: apiId, is_active: currentStatus, verified_at: verifiedAt }: Pick<ApiListing, 'id' | 'is_active' | 'verified_at'>) {
     if (!address) return
     const wallet = address.toLowerCase()
+    setApiActionError(null)
     try {
-      if (!currentStatus && !myApis.find(api => api.id === apiId)?.verified_at) {
+      if (!currentStatus && !verifiedAt) {
         const verification = await authorizedFetch(`/api/apis/${apiId}/verify`, { method: 'POST' })
         const result = await verification.json()
         if (!isCurrentWallet(wallet)) return
@@ -1021,6 +992,10 @@ function useDashboardWorkspaceState() {
       if (!isCurrentWallet(wallet)) return
       if (res.ok) {
         setMyApis(prev => prev.map(a => a.id === apiId ? { ...a, is_active: !currentStatus } : a))
+      } else {
+        const body = await res.json().catch(() => ({})) as { error?: string }
+        if (!isCurrentWallet(wallet)) return
+        setApiActionError(body.error ?? 'Unable to update listing activation')
       }
     } catch {
       if (!isCurrentWallet(wallet)) return
@@ -1056,7 +1031,6 @@ function useDashboardWorkspaceState() {
     balanceStatus,
     sellerListingCount,
     activeSellerListingCount,
-    sellerListingsHasMore,
     loading,
     gatewayStats,
     gatewayUnavailable,
@@ -1132,7 +1106,7 @@ function useDashboardWorkspaceState() {
     toggleActive,
     handleViewApi,
     retryMarketplaceData: refreshMarketplaceData,
-    loadMoreSellerListings,
+    privateFetch,
     loadMoreSellerEarningsByApi,
     sellerEarningsByApiLoading,
   }

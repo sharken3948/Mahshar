@@ -2,13 +2,16 @@
 
 import { ConnectButton } from '@rainbow-me/rainbowkit'
 import Link from 'next/link'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { buildViewCodeSnippet, renderHighlightedSnippet } from '@/lib/snippets'
 import { DashboardCardHeader, DashboardIcon } from '../dashboard-visuals'
 import { useDashboardWorkspace } from '../dashboard-workspace'
 import { EditListingForm } from '@/components/EditListingForm'
 import { useProductPreferences } from '@/components/ProductPreferencesProvider'
 import { paidCallCount } from '@/lib/marketplace/seller-statistics'
+import { DEFAULT_SELLER_LISTING_PAGE_SIZE, resizedPage } from '@/lib/seller-listings'
+import { ListingPagination, ListingToolbar } from './listing-controls'
+import { useSellerListings } from './use-seller-listings'
 import styles from '../dashboard.module.css'
 
 const inputCls = 'w-full rounded-lg border border-[#2775CA] bg-[#FAFAF8] px-3 py-2.5 text-sm text-[#0D0D0D] placeholder-[#6B7280] focus:border-[#2775CA] focus:outline-none focus:ring-1 focus:ring-[#2775CA] transition-colors'
@@ -20,6 +23,8 @@ function successTone(rate: number) {
 export default function ApisDashboardPage() {
   const { formatUsdc } = useProductPreferences()
   const {
+    address,
+    privateFetch,
     isConnected,
     myApis,
     sellerEarnings,
@@ -57,6 +62,13 @@ export default function ApisDashboardPage() {
     handleViewApi,
     beginEditApi,
   } = useDashboardWorkspace()
+  const listings = useSellerListings({
+    wallet: address?.toLowerCase() ?? null,
+    enabled: marketplaceStatus === 'loaded' || marketplaceStatus === 'degraded' || marketplaceStatus === 'stale',
+    request: privateFetch,
+  })
+  const { query: listingQuery, setQuery: setListingQuery } = listings
+  const searchListings = useCallback((search: string) => setListingQuery(query => ({ ...query, search, page: 1 })), [setListingQuery])
 
   if (!isConnected) {
     return (
@@ -71,11 +83,14 @@ export default function ApisDashboardPage() {
 
   if (showEditModal && editingApi) {
     return <div className={styles.content}><EditListingForm listing={editingApi}
-      onClose={() => { setShowEditModal(false); setEditingApi(null) }} onListingChange={updateEditedListing} /></div>
+      onClose={() => { setShowEditModal(false); setEditingApi(null); void listings.refresh() }} onListingChange={updateEditedListing} /></div>
   }
 
   const totalCalls = sellerEarnings?.total_calls ?? paidCallCount(sellerEarnings)
   const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? 'https://mahshar.xyz'
+  // The workspace preview fills the first paint until the paged request answers.
+  const listingPage = listings.data ?? { listings: myApis.slice(0, DEFAULT_SELLER_LISTING_PAGE_SIZE), total: sellerListingCount, page: 1, limit: DEFAULT_SELLER_LISTING_PAGE_SIZE }
+  const listingsFiltered = listingQuery.search.trim() !== '' || listingQuery.status !== 'all'
   const viewCodeSnippet = viewApiModal ? buildViewCodeSnippet(viewApiModal.apiId, appUrl, viewApiModal.method) : ''
 
   return (
@@ -106,25 +121,33 @@ export default function ApisDashboardPage() {
             <div className={styles.apiSectionHeading}>
               <div><h2>My Listed APIs</h2><p>Your services, ready for the world.</p></div>
             </div>
-            {myApis.length === 0 ? (
+            {(listingPage.total > 0 || listingsFiltered) && <ListingToolbar search={listingQuery.search} status={listingQuery.status} onSearch={searchListings} onStatus={status => setListingQuery(query => ({ ...query, status, page: 1 }))} />}
+            {listings.error && <p className={styles.listingMessage} role="alert">{listings.error} <button type="button" onClick={() => { void listings.refresh() }}>Try again</button></p>}
+            {apiActionError && deletingApiId === null && <p className={styles.listingMessage} role="alert">{apiActionError} <button type="button" onClick={() => setApiActionError(null)}>Dismiss</button></p>}
+            {listingPage.total === 0 && listingsFiltered ? (
+              <div className={styles.apiEmptyState}><p className="text-[#6B7280] text-sm">No APIs match your search or filter.</p></div>
+            ) : listingPage.total === 0 ? (
               <div className={styles.apiEmptyState}><p className="text-[#6B7280] text-sm">You haven&apos;t listed any APIs yet.</p></div>
             ) : (
-              <div className={styles.apiTableShell}>
+              <div className={styles.apiTableShell} aria-busy={listings.loading}>
                 <table className="w-full whitespace-nowrap text-sm">
                   <thead className="border-b border-[#2775CA]"><tr className="text-left text-[#6B7280]">
                     <th className="px-6 py-4 font-medium">Name</th><th className="px-6 py-4 font-medium">Category</th><th className="px-6 py-4 font-medium">Price/call</th><th className="px-6 py-4 font-medium">Calls</th><th className="px-6 py-4 font-medium">Success</th><th className="px-6 py-4 font-medium">Buyer payments</th><th className="px-6 py-4 font-medium">Status</th><th className="px-6 py-4 font-medium">Actions</th>
                   </tr></thead>
-                  <tbody>{myApis.map(api => {
+                  <tbody>{listingPage.listings.map(api => {
+                    const statistics = listings.statistics.get(api.id)
                     const earning = sellerEarnings?.earnings_by_api.find(entry => entry.api_id === api.id)
-                    const calls = sellCallGroups.find(group => group.api_id === api.id)
+                    const calls = statistics ? statistics.calls : earning?.calls
+                    const payments = statistics ? statistics.total : earning?.total
+                    const successRate = statistics ? statistics.successRate : sellCallGroups.find(group => group.api_id === api.id)?.successRate
                     return <tr key={api.id} className="border-b border-[#2775CA] last:border-0 hover:bg-[#F5F5F0]">
-                      <td className="px-6 py-4 font-medium text-[#0D0D0D]">{api.name}{api.request_contract_error && <span className="ml-2 rounded-full bg-[#FFF7ED] px-2 py-1 text-xs text-[#B54708]" title={api.request_contract_error}>Fix request contract</span>}</td><td className="px-6 py-4 text-[#6B7280]">{api.category}</td><td className="px-6 py-4 text-[#0D0D0D]">${api.price_per_call} USDC</td><td className="px-6 py-4 text-[#0D0D0D]">{earning?.calls ?? '—'}</td>
-                      <td className="px-6 py-4">{calls ? <span className={`px-2 py-1 rounded-full text-xs font-medium ${successTone(calls.successRate)}`}>{calls.successRate}%</span> : <span className="text-[#6B7280]">—</span>}</td>
-                      <td className="px-6 py-4 font-medium text-[#00B050]">{earning ? `$${formatUsdc(earning.total)}` : `$${formatUsdc(0)}`}</td>
+                      <td className="px-6 py-4 font-medium text-[#0D0D0D]">{api.name}{api.request_contract_error && <span className="ml-2 rounded-full bg-[#FFF7ED] px-2 py-1 text-xs text-[#B54708]" title={api.request_contract_error}>Fix request contract</span>}</td><td className="px-6 py-4 text-[#6B7280]">{api.category}</td><td className="px-6 py-4 text-[#0D0D0D]">${api.price_per_call} USDC</td><td className="px-6 py-4 text-[#0D0D0D]">{calls ?? '—'}</td>
+                      <td className="px-6 py-4">{successRate != null ? <span className={`px-2 py-1 rounded-full text-xs font-medium ${successTone(successRate)}`}>{successRate}%</span> : <span className="text-[#6B7280]">—</span>}</td>
+                      <td className="px-6 py-4 font-medium text-[#00B050]">{payments != null ? `$${formatUsdc(payments)}` : '—'}</td>
                       <td className="px-6 py-4"><span className={`rounded-full px-2 py-1 text-xs font-medium ${api.request_contract_error ? 'bg-[#FFF7ED] text-[#B54708]' : api.is_active ? 'bg-[#F0FDF4] text-[#16A34A]' : 'bg-[#FEF2F2] text-[#DC2626]'}`}>{api.request_contract_error ? 'Needs correction' : api.is_active ? 'Active' : 'Inactive'}</span></td>
                       <td className="px-6 py-4"><ApiRowActions
                         active={api.is_active}
-                        onToggle={() => toggleActive(api.id, api.is_active)}
+                        onToggle={async () => { await toggleActive(api); await listings.refresh() }}
                         onEdit={() => { void beginEditApi(api.id) }}
                         onDelete={() => { setDeletingApiId(api.id); setDeleteConfirmText('') }}
                       /></td>
@@ -133,6 +156,9 @@ export default function ApisDashboardPage() {
                 </table>
               </div>
             )}
+            {listingPage.total > 0 && <ListingPagination page={listingPage.page} pageSize={listingPage.limit} selectedPageSize={listingQuery.pageSize} total={listingPage.total} loading={listings.loading}
+              onPage={page => setListingQuery(query => ({ ...query, page }))}
+              onPageSize={pageSize => setListingQuery(query => ({ ...query, pageSize, page: resizedPage(listingPage.page, listingPage.limit, pageSize) }))} />}
           </section>
 
           <div className={styles.apiActivitySection}><ActivityTable title="Recent Buys" empty="No API calls yet." groups={callGroups} buyer onDetails={setDetailsApi} onView={handleViewApi} /></div>
@@ -140,7 +166,7 @@ export default function ApisDashboardPage() {
         </div>
       )}
 
-      {deletingApiId !== null && (() => { const api = myApis.find(item => item.id === deletingApiId); return api ? <DeleteModal apiName={api.name} value={deleteConfirmText} setValue={setDeleteConfirmText} apiActionError={apiActionError} onClose={() => { setDeletingApiId(null); setDeleteConfirmText(''); setApiActionError(null) }} onDelete={handleDeleteConfirm} /> : null })()}
+      {deletingApiId !== null && (() => { const api = listingPage.listings.find(item => item.id === deletingApiId); return api ? <DeleteModal apiName={api.name} value={deleteConfirmText} setValue={setDeleteConfirmText} apiActionError={apiActionError} onClose={() => { setDeletingApiId(null); setDeleteConfirmText(''); setApiActionError(null) }} onDelete={async () => { await handleDeleteConfirm(); await listings.refresh() }} /> : null })()}
       {detailsApi !== null && (() => { const group = callGroups.find(item => item.apiId === detailsApi); return group ? <BuyDetailsModal group={group} onClose={() => setDetailsApi(null)} /> : null })()}
       {detailsSellApi !== null && (() => { const group = sellCallGroups.find(item => item.api_id === detailsSellApi); return group ? <SellDetailsModal group={group} onClose={() => setDetailsSellApi(null)} /> : null })()}
       {viewApiModal && <ViewApiModal name={viewApiModal.apiName} response={viewApiResponse} loading={viewApiLoading} code={viewCodeSnippet} copied={viewApiCopied} onClose={() => setViewApiModal(null)} onCopy={() => { void navigator.clipboard.writeText(viewCodeSnippet); setViewApiCopied(true); setTimeout(() => setViewApiCopied(false), 2000) }} />}

@@ -121,7 +121,7 @@ test('successful Seller publish opens the existing Seller listings page, never B
   const sellerPage = read('src/app/seller/page.tsx')
   const listingsPage = read('src/app/dashboard/apis/page.tsx')
   assert.match(sellerPage, /href="\/dashboard\/apis"[^>]*>View your listed APIs/)
-  assert.match(listingsPage, /myApis\.map\(api =>/)
+  assert.match(listingsPage, /listingPage\.listings\.map\(api =>/)
 })
 
 test('analysis persists deterministic verification before the optional model call', () => {

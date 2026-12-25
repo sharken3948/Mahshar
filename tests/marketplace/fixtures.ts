@@ -67,7 +67,13 @@ class Query {
     }
     return candidate === value
   }); return this }
-  ilike(key: string, value: string) { this.predicates.push(r => String(r[key]).toLowerCase() === value.toLowerCase()); return this }
+  ilike(key: string, value: string) {
+    // SQL LIKE: % and _ are wildcards unless escaped with a backslash.
+    const source = value.replace(/\\([\s\S])|[%_]|[.*+?^${}()|[\]\\]/g, (match, escaped) =>
+      escaped !== undefined ? escaped.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : match === '%' ? '[\\s\\S]*' : match === '_' ? '[\\s\\S]' : `\\${match}`)
+    const pattern = new RegExp(`^${source}$`, 'i')
+    this.predicates.push(r => pattern.test(String(r[key]))); return this
+  }
   filter(key: string, op: string, value: unknown) { return op === 'is' ? this.is(key, value) : this.eq(key, value) }
   is(key: string, value: unknown) { this.predicates.push(r => (r[key] ?? null) === value); return this }
   not(key: string, _op: string, value: unknown) { this.predicates.push(r => (r[key] ?? null) !== value); return this }
