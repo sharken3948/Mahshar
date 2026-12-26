@@ -5,6 +5,14 @@ const nextConfig: NextConfig = {
   // Keep type checking enabled using the installed TypeScript 5 compiler API.
   // Next 16.3's subprocess --showConfig returns empty output in this environment.
   experimental: { useTypeScriptCli: false },
+  async headers() {
+    return [
+      {
+        source: '/openapi.json',
+        headers: [{ key: 'Cache-Control', value: 'public, max-age=300, stale-while-revalidate=3600' }],
+      },
+    ]
+  },
   async redirects() {
     return [
       {

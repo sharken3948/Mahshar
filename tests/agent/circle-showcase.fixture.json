@@ -1,0 +1,61 @@
+[
+  {
+    "id": "591e7135-d93e-4068-985d-05ecc02d2399",
+    "name": "Anewone Token Data & Bot Integration API",
+    "description": "Official index of every coin launched on A NEW ONE, the launchpad on Arc mainnet (chain 5042): price, market cap, FDV, liquidity, 24h volume and trades, holder count, graduation progress and venue (USDC bonding curve or Uniswap v3 pool). Sorted by 24h volume by default. Query inputs: limit (max 500), sort (volume24h, volumeAll, marketCap, fdv, liquidity, trades24h, holders, age, created), graduated (true/false), q (name or symbol search). Rebuilt from chain every 30 minutes, cached 15 s. No wallet is named. Full docs: https://anewone.xyz/api/basedbot",
+    "method": "GET",
+    "price_per_call_usdc": 0.001,
+    "proxy_style": "path",
+    "total_calls": 14,
+    "success_rate": 1,
+    "request": {
+      "body": {
+        "required": false,
+        "schema": null
+      },
+      "query_parameters": [
+        {
+          "name": "limit",
+          "description": "How many coins to return, 1 to 500 (default 100)",
+          "required": false,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500,
+          "example": "1"
+        },
+        {
+          "name": "sort",
+          "description": "Sort key, descending (default volume24h)",
+          "required": false,
+          "enum": [
+            "volume24h",
+            "volumeAll",
+            "marketCap",
+            "fdv",
+            "liquidity",
+            "trades24h",
+            "holders",
+            "age",
+            "created"
+          ],
+          "type": "string",
+          "example": "volume24h"
+        },
+        {
+          "name": "graduated",
+          "description": "Only graduated coins (true) or only coins still on their curve (false); omit for all",
+          "required": false,
+          "type": "boolean",
+          "example": "false"
+        },
+        {
+          "name": "q",
+          "description": "Name or symbol substring to search for",
+          "required": false,
+          "type": "string",
+          "example": "NOAH"
+        }
+      ]
+    }
+  }
+]

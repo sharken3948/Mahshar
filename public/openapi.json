@@ -1,0 +1,424 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Mahshar API Marketplace",
+    "version": "1.0.0",
+    "description": "Mahshar is a pay-per-call API marketplace on Arc. Agents discover 700+ services through GET /api/agent/discover and call any of them through /api/proxy/{api_id}, paying the listed price plus a 10% platform fee in USDC over x402. This document describes free discovery and a tested example of a paid call.",
+    "contact": {
+      "name": "Mahshar Support",
+      "email": "support@mahshar.xyz"
+    },
+    "x-guidance": "Mahshar is a pay-per-call API marketplace on Arc Mainnet (eip155:5042). It gives agents one place to find and call 700+ services, paying in USDC over x402. No account, subscription or seller API key is needed.\n\nWhen to use it: call Mahshar when you need live data or a tool and want to pay for one request at a time.\n\n1. Discover, free: GET https://mahshar.xyz/api/agent/discover returns the catalog in pages. Each entry has a description, listed price, call statistics, HTTP method, accepted inputs and the proxy_url to call.\n2. Call, paid: use the entry's method on https://mahshar.xyz/api/proxy/{api_id} and send only its declared inputs. You pay the listed price plus a 10% platform fee. For example, a 0.001 USDC listing costs 0.0011 USDC. The paid operation in this document is a concrete example; every other service works the same way with its own price and inputs.\n\nHow to pay: send the request without payment first. You get a 402 with a base64 PAYMENT-REQUIRED header containing the exact amount. Sign that payment and repeat the identical request with a Payment-Signature header. You need USDC deposited in Circle Gateway; a plain wallet balance is not enough.\n\nWhat you get: a JSON object whose response field holds the API result, plus delivery details and a purchase_access_token for fetching the stored result again.\n\nThe general API, including payment recovery, is described at https://mahshar.xyz/api/openapi."
+  },
+  "externalDocs": {
+    "description": "Mahshar guide for agents",
+    "url": "https://mahshar.xyz/llms.txt"
+  },
+  "servers": [
+    {
+      "url": "https://mahshar.xyz"
+    }
+  ],
+  "paths": {
+    "/api/agent/discover": {
+      "get": {
+        "operationId": "discoverApis",
+        "summary": "Discover services on Mahshar (free)",
+        "description": "Returns active marketplace listings, newest first, with the price, inputs and URL needed to call each one. No payment is required.",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "How many listings to return, 1 to 100 (default 50).",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            },
+            "example": 50
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "description": "How many listings to skip, 0 to 10000 (default 0). Use pagination.next_offset from the previous page.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000,
+              "default": 0
+            },
+            "example": 0
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of the catalog.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Catalog"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "limit or offset is out of range.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded. Wait for the Retry-After header before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/proxy/591e7135-d93e-4068-985d-05ecc02d2399": {
+      "get": {
+        "operationId": "call_591e7135",
+        "summary": "Anewone Token Data & Bot Integration API",
+        "description": "Official index of every coin launched on A NEW ONE, the launchpad on Arc mainnet (chain 5042): price, market cap, FDV, liquidity, 24h volume and trades, holder count, graduation progress and venue (USDC bonding curve or Uniswap v3 pool). Sorted by 24h volume by default. Query inputs: limit (max 500), sort (volume24h, volumeAll, marketCap, fdv, liquidity, trades24h, holders, age, created), graduated (true/false), q (name or symbol search). Rebuilt from chain every 30 minutes, cached 15 s. No wallet is named. Full docs: https://anewone.xyz/api/basedbot",
+        "x-payment-info": {
+          "price": {
+            "mode": "fixed",
+            "currency": "USDC",
+            "amount": "0.001100"
+          },
+          "protocols": [
+            {
+              "x402": {}
+            }
+          ]
+        },
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "How many coins to return, 1 to 500 (default 100)",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500
+            },
+            "example": 1
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "description": "Sort key, descending (default volume24h)",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "volume24h",
+                "volumeAll",
+                "marketCap",
+                "fdv",
+                "liquidity",
+                "trades24h",
+                "holders",
+                "age",
+                "created"
+              ]
+            },
+            "example": "volume24h"
+          },
+          {
+            "name": "graduated",
+            "in": "query",
+            "required": false,
+            "description": "Only graduated coins (true) or only coins still on their curve (false); omit for all",
+            "schema": {
+              "type": "boolean"
+            },
+            "example": false
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Name or symbol substring to search for",
+            "schema": {
+              "type": "string"
+            },
+            "example": "NOAH"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/PaidResult"
+          },
+          "400": {
+            "description": "Undeclared or invalid input. Nothing was charged.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "402": {
+            "$ref": "#/components/responses/PaymentRequired"
+          },
+          "409": {
+            "description": "This payment was already used. Inspect delivery_state and do not authorize a second payment.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded. Wait for the Retry-After header before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Catalog": {
+        "type": "object",
+        "required": [
+          "apis",
+          "pagination"
+        ],
+        "properties": {
+          "apis": {
+            "type": "array",
+            "description": "Listings on this page.",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "name",
+                "description",
+                "category",
+                "price_per_call_usdc",
+                "method",
+                "proxy_url",
+                "request"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "Listing id, used as api_id in the proxy URL."
+                },
+                "name": {
+                  "type": "string",
+                  "description": "Service name."
+                },
+                "description": {
+                  "type": "string",
+                  "description": "What the service returns."
+                },
+                "category": {
+                  "type": "string",
+                  "description": "Marketplace category."
+                },
+                "price_per_call_usdc": {
+                  "type": "number",
+                  "description": "Listed price in USDC, before the 10% platform fee."
+                },
+                "method": {
+                  "type": "string",
+                  "description": "HTTP method of the service."
+                },
+                "total_calls": {
+                  "type": "integer",
+                  "description": "Number of recorded calls."
+                },
+                "success_rate": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "description": "Share of successful calls from 0 to 1, or null without calls."
+                },
+                "proxy_url": {
+                  "type": "string",
+                  "format": "uri",
+                  "description": "URL to call for this service."
+                },
+                "request": {
+                  "type": "object",
+                  "description": "Accepted inputs: query_parameters, body schema and an example."
+                }
+              }
+            }
+          },
+          "pagination": {
+            "type": "object",
+            "description": "Position in the catalog.",
+            "required": [
+              "limit",
+              "offset",
+              "returned",
+              "next_offset"
+            ],
+            "properties": {
+              "limit": {
+                "type": "integer",
+                "description": "Requested page size."
+              },
+              "offset": {
+                "type": "integer",
+                "description": "Requested starting position."
+              },
+              "returned": {
+                "type": "integer",
+                "description": "Listings on this page."
+              },
+              "next_offset": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "Offset of the next page, or null on the last page."
+              }
+            }
+          }
+        }
+      },
+      "PaidResult": {
+        "type": "object",
+        "required": [
+          "response",
+          "latency_ms",
+          "payment",
+          "delivery_state",
+          "retryable",
+          "attemptId",
+          "purchase_access_token"
+        ],
+        "properties": {
+          "response": {
+            "description": "The API result: a JSON value or text string."
+          },
+          "latency_ms": {
+            "type": "number",
+            "description": "How long the API took to answer, in milliseconds."
+          },
+          "payment": {
+            "type": "string",
+            "const": "ACCOUNTING_COMPLETE",
+            "description": "Confirms that the payment was recorded."
+          },
+          "delivery_state": {
+            "type": "string",
+            "enum": [
+              "SUCCEEDED",
+              "FAILED_RETRYABLE",
+              "FAILED_FINAL",
+              "UNKNOWN"
+            ],
+            "description": "Whether the API result was delivered."
+          },
+          "retryable": {
+            "type": "boolean",
+            "description": "True only when the same signed request can safely be sent again."
+          },
+          "attemptId": {
+            "type": "string",
+            "description": "Identifier of this payment attempt."
+          },
+          "purchase_access_token": {
+            "type": "string",
+            "description": "Private token for retrieving the stored result of this purchase."
+          }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "string",
+            "description": "Machine-readable error code."
+          },
+          "message": {
+            "type": "string",
+            "description": "Human-readable explanation."
+          },
+          "delivery_state": {
+            "type": "string",
+            "description": "Delivery status when a payment is involved."
+          },
+          "retryable": {
+            "type": "boolean",
+            "description": "Whether the same signed request can safely be sent again."
+          }
+        }
+      }
+    },
+    "responses": {
+      "PaidResult": {
+        "description": "Payment settled and the API result returned.",
+        "headers": {
+          "PAYMENT-RESPONSE": {
+            "required": true,
+            "description": "Base64-encoded x402 v2 settlement result.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/PaidResult"
+            }
+          }
+        }
+      },
+      "PaymentRequired": {
+        "description": "Payment required. The body is an empty object; the payment terms are in the PAYMENT-REQUIRED header.",
+        "headers": {
+          "PAYMENT-REQUIRED": {
+            "required": true,
+            "description": "Base64-encoded x402 v2 JSON with the accepts array: network, asset, amount and recipient.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "maxProperties": 0
+            }
+          }
+        }
+      }
+    }
+  }
+}
