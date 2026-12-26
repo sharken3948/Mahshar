@@ -8,6 +8,7 @@ import type { Network } from '@x402/core/types'
 import { marketplaceOrigin } from '@/lib/marketplace/server'
 import { verifyPlatformWalletConfiguration } from '@/lib/platform-wallet-config'
 import { BUYER_PLATFORM_FEE_RATE, marketplacePriceAmounts } from '@/lib/payments/marketplace-price'
+import type { BazaarExtension } from '@/lib/marketplace/bazaar-extension'
 
 // USDC decimals are 6 on every supported chain — kept as a constant here
 // because reading decimals() at request time would add an RPC round-trip to
@@ -71,7 +72,11 @@ function buildPaymentRequirements(networkId: NetworkId, sellerPriceUsd: number) 
   }
 }
 
-export function build402Response(sellerPriceUsd: number, resourceUrl = '/api/proxy'): NextResponse {
+// x402 v2 HTTP transport limit; some clients reject a longer header value.
+const MAX_PAYMENT_REQUIRED_HEADER_BYTES = 8190
+const encodeHeader = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64')
+
+export function build402Response(sellerPriceUsd: number, resourceUrl = '/api/proxy', bazaar?: BazaarExtension): NextResponse {
   const accepts = NETWORK_ORDER.map(n => buildPaymentRequirements(n, sellerPriceUsd))
   const buyerPrice = (sellerPriceUsd * (1 + BUYER_PLATFORM_FEE_RATE)).toFixed(6)
   const paymentRequired = {
@@ -86,11 +91,16 @@ export function build402Response(sellerPriceUsd: number, resourceUrl = '/api/pro
       hint: `Discover and pay for more APIs at ${marketplaceOrigin()}`,
     },
   }
+  let header = encodeHeader(paymentRequired)
+  if (bazaar) {
+    const described = encodeHeader({ ...paymentRequired, extensions: { ...paymentRequired.extensions, bazaar } })
+    if (described.length <= MAX_PAYMENT_REQUIRED_HEADER_BYTES) header = described
+  }
   return new NextResponse(JSON.stringify({}), {
     status: 402,
     headers: {
       'Content-Type': 'application/json',
-      'PAYMENT-REQUIRED': Buffer.from(JSON.stringify(paymentRequired)).toString('base64'),
+      'PAYMENT-REQUIRED': header,
     },
   })
 }

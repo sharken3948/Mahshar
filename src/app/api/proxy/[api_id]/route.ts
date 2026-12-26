@@ -1,4 +1,5 @@
 import { deliverFreeListing } from '@/lib/free-api-worker/free-delivery'
+import { bazaarExtension } from '@/lib/marketplace/bazaar-extension'
 import { credentialProxyAllowed } from '@/lib/marketplace/listing-security'
 import { NextRequest, NextResponse } from 'next/server'
 import { proxyRequest, proxyResponseEnvelope } from '@/lib/proxy'
@@ -27,7 +28,7 @@ async function handle(request: NextRequest, apiId: string, method: 'GET' | 'POST
   const supabase = createServiceClient()
   const { data: listing, error } = await supabase
     .from('api_listings')
-    .select('id, name, price_per_call, seller_wallet, encrypted_key, verified_at, is_active, source, free_worker_candidate_id, method, endpoint_url, auth_type, auth_param_name, body_required, request_schema, dynamic_path_supported, path_parameters, query_parameters')
+    .select('id, name, price_per_call, seller_wallet, encrypted_key, verified_at, is_active, source, free_worker_candidate_id, method, endpoint_url, auth_type, auth_param_name, example_request, body_required, request_schema, dynamic_path_supported, path_parameters, query_parameters')
     .eq('id', apiId)
     .single()
 
@@ -92,7 +93,7 @@ async function handle(request: NextRequest, apiId: string, method: 'GET' | 'POST
     if (!infrastructure.ready) {
       return NextResponse.json({ error: infrastructure.error, message: paymentErrorMessage(infrastructure.error) }, { status: infrastructure.status })
     }
-    return build402Response(priceUsd, resourceUrl)
+    return build402Response(priceUsd, resourceUrl, bazaarExtension(listing))
   }
 
   const verificationLimit = await enforceRateLimit({ request, scope: 'proxy-payment', limit: 60, windowSeconds: 60, dimensions: [apiId], failClosed: true })
