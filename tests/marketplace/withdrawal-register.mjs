@@ -7,19 +7,28 @@ const viem = createRequire(import.meta.url)('viem')
 export const withdrawalState = globalThis.__mahsharWithdrawalState ??= {
   transferMode: 'success', transferCalls: 0, statusCalls: 0, mintCalls: 0,
   gasPriceFails: false, receiptStatus: 'success', transferId: null,
+  balances: { 26: '100.000000', 6: '0.000000' }, balanceReads: [], burnRequests: [],
 }
 export function resetWithdrawalState() {
   withdrawalState.transferMode = 'success'; withdrawalState.transferCalls = 0
   withdrawalState.statusCalls = 0; withdrawalState.mintCalls = 0
   withdrawalState.gasPriceFails = false; withdrawalState.receiptStatus = 'success'
   withdrawalState.transferId = null
+  withdrawalState.balances = { 26: '100.000000', 6: '0.000000' }
+  withdrawalState.balanceReads = []; withdrawalState.burnRequests = []
 }
 
 const attestation = `0x${'ab'.repeat(32)}`
 const attestationSignature = `0x${'cd'.repeat(65)}`
-globalThis.fetch = async input => {
+globalThis.fetch = async (input, init) => {
   const url = String(input)
-  if (url.endsWith('/balances')) return Response.json({ balances: [{ balance: '100.000000' }] })
+  if (url.endsWith('/balances')) {
+    const { sources } = JSON.parse(init.body)
+    withdrawalState.balanceReads.push(...sources.map(source => source.domain))
+    // A null balance stands for a Gateway that cannot answer for that domain.
+    if (sources.some(({ domain }) => withdrawalState.balances[domain] === null)) return Response.json({ message: 'unavailable' }, { status: 503 })
+    return Response.json({ token: 'USDC', balances: sources.map(({ domain, depositor }) => ({ domain, depositor, balance: withdrawalState.balances[domain] })) })
+  }
   if (url.includes('/transfer/')) {
     withdrawalState.statusCalls++
     if (withdrawalState.transferMode === 'status-failed') return Response.json({ status: 'failed', forwardingDetails: { failureReason: 'validation rejected' } })
@@ -28,6 +37,7 @@ globalThis.fetch = async input => {
   }
   if (url.endsWith('/transfer')) {
     withdrawalState.transferCalls++
+    withdrawalState.burnRequests.push(...JSON.parse(init.body))
     if (withdrawalState.transferMode === 'timeout') throw new DOMException('timed out', 'TimeoutError')
     if (withdrawalState.transferMode === '500') return Response.json({ success: false, message: 'internal error' }, { status: 500 })
     if (withdrawalState.transferMode === 'malformed') return new Response('{"attestation":', { status: 200 })

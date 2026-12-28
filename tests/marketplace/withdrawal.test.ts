@@ -182,3 +182,91 @@ test('confirmed success mints exactly once and repeated confirmation is idempote
   assert.equal(withdrawalState.transferCalls, 1)
   assert.equal(withdrawalState.mintCalls, 1)
 })
+
+const bytes32 = (address: string) => `0x${address.slice(2).toLowerCase().padStart(64, '0')}`
+const arcUsdc = bytes32('0x3600000000000000000000000000000000000000')
+const gatewayWallet = bytes32('0x77777777Dcc4d5A8B6E418Fd04D8997ef11000eE')
+const unavailable = 'This amount is not available for payout right now. Nothing was sent. Try a smaller amount or try again later.'
+// The fixture withdraws 1 USDC and its fake Arc gas costs 0.000168 USDC.
+const payout = '999832'
+
+function assertBurnRequest(expected: { sourceDomain: number; sourceToken: string; maxFee: string }) {
+  assert.equal(withdrawalState.burnRequests.length, 1)
+  const { burnIntent } = withdrawalState.burnRequests[0]
+  const { salt, sourceDepositor, ...spec } = burnIntent.spec
+  assert.match(salt, /^0x[0-9a-f]{64}$/)
+  assert.deepEqual({ ...burnIntent, spec }, {
+    maxBlockHeight: (BigInt(2) ** BigInt(256) - BigInt(1)).toString(), maxFee: expected.maxFee,
+    spec: {
+      version: 1, sourceDomain: expected.sourceDomain, destinationDomain: 26,
+      sourceContract: gatewayWallet, destinationContract: bytes32('0x2222222d7164433c4C09B0b0D809a9b52C04C205'),
+      sourceToken: expected.sourceToken, destinationToken: arcUsdc,
+      destinationRecipient: bytes32(alice.address), sourceSigner: sourceDepositor, destinationCaller: sourceDepositor,
+      value: payout, hookData: '0x',
+    },
+  })
+  assert.deepEqual(state.tables.seller_withdrawals[0].burn_intent, burnIntent)
+}
+
+test('a payout the Arc balance covers burns on Arc exactly as before and never reads Base', async () => {
+  for (const arc of ['100.000000', '0.999832']) {
+    reset(); resetWithdrawalState(); fundSeller()
+    withdrawalState.balances = { 26: arc, 6: '100.000000' }
+    const response = await withdraw(request('/api/seller/withdraw', await withdrawalBody({ nonce: `arc-covers-${arc}` })))
+    assert.equal(response.status, 200)
+    assert.deepEqual(withdrawalState.balanceReads, [26])
+    assertBurnRequest({ sourceDomain: 26, sourceToken: arcUsdc, maxFee: '2010000' })
+  }
+})
+
+test('a payout Arc cannot cover burns on Base and still mints on Arc', async () => {
+  fundSeller(); withdrawalState.balances = { 26: '0.999831', 6: '1.049832' }
+  const response = await withdraw(request('/api/seller/withdraw', await withdrawalBody({ nonce: 'base-covers' })))
+  assert.equal(response.status, 200)
+  assert.equal((await response.json()).status, 'minted')
+  assert.deepEqual(withdrawalState.balanceReads, [26, 6])
+  assertBurnRequest({ sourceDomain: 6, sourceToken: bytes32('0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913'), maxFee: '50000' })
+  assert.equal(withdrawalState.mintCalls, 1)
+  assert.equal(state.tables.seller_withdrawals[0].network_id, 'eip155:5042')
+})
+
+test('a payout neither network covers alone, including the Base fee reserve, sends nothing', async () => {
+  for (const [name, balances] of Object.entries({
+    'reserve-short': { 26: '0.000000', 6: '1.049831' },
+    'both-short': { 26: '0.600000', 6: '0.600000' },
+  })) {
+    reset(); resetWithdrawalState(); fundSeller(); withdrawalState.balances = balances
+    const response = await withdraw(request('/api/seller/withdraw', await withdrawalBody({ nonce: name })))
+    assert.equal(response.status, 409, name)
+    assert.equal((await response.json()).error, unavailable)
+    assert.equal(state.tables.seller_withdrawals[0].status, 'expired', name)
+    assert.equal(withdrawalState.transferCalls, 0); assert.equal(withdrawalState.mintCalls, 0)
+  }
+})
+
+test('an unreadable Base balance releases the reservation and sends nothing', async () => {
+  for (const [name, base] of [['http-error', null], ['invalid-value', 'unknown']] as const) {
+    reset(); resetWithdrawalState(); fundSeller(); withdrawalState.balances = { 26: '0.000000', 6: base }
+    const response = await withdraw(request('/api/seller/withdraw', await withdrawalBody({ nonce: `base-${name}` })))
+    assert.equal(response.status, 503, name)
+    assert.equal(state.tables.seller_withdrawals[0].status, 'expired', name)
+    assert.equal(withdrawalState.transferCalls, 0); assert.equal(withdrawalState.mintCalls, 0)
+  }
+})
+
+test('a rejected or unclear request is never sent twice, from Base or from Arc', async () => {
+  for (const [source, balances] of [['base', { 26: '0.000000', 6: '100.000000' }], ['arc', { 26: '100.000000', 6: '100.000000' }]] as const) {
+    for (const [mode, status] of [['rejected', 'expired'], ['timeout', 'submission_unknown'], ['500', 'submission_unknown']] as const) {
+      reset(); resetWithdrawalState(); fundSeller(1); withdrawalState.balances = balances; withdrawalState.transferMode = mode
+      const response = await withdraw(request('/api/seller/withdraw', await withdrawalBody({ nonce: `${source}-${mode}` })))
+      assert.equal(response.status, 502, `${source} ${mode}`)
+      assert.equal(state.tables.seller_withdrawals[0].status, status, `${source} ${mode}`)
+      assert.equal(withdrawalState.transferCalls, 1); assert.equal(withdrawalState.mintCalls, 0)
+      assert.equal(withdrawalState.burnRequests[0].burnIntent.spec.sourceDomain, source === 'base' ? 6 : 26)
+      if (status === 'expired') continue
+      const retry = await withdraw(request('/api/seller/withdraw', await withdrawalBody({ nonce: `${source}-${mode}-retry` })))
+      assert.equal(retry.status, 400)
+      assert.equal(withdrawalState.transferCalls, 1)
+    }
+  }
+})

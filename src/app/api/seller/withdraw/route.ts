@@ -11,7 +11,7 @@ import { createServiceClient } from '@/lib/supabase/server'
 import { isValidWalletAddress } from '@/lib/wallet-validation'
 import { withWalletSession } from '@/lib/marketplace/server'
 import { assertWalletClaim } from '@/lib/marketplace/operation-authorization'
-import { ARC, GATEWAY_MINTER_ABI } from '@/lib/arc'
+import { ARC, BASE_FEE_RESERVE, BASE_SOURCE, GATEWAY_MINTER_ABI } from '@/lib/arc'
 import { PLATFORM_PRIVATE_KEY } from '@/lib/gateway'
 import { arcMainnet } from '@/lib/chains'
 import { buildWithdrawMessage, WITHDRAW_TIMESTAMP_WINDOW_SECONDS } from '@/lib/withdraw-auth-message'
@@ -231,7 +231,8 @@ export const POST = withWalletSession(async (request: NextRequest, sessionWallet
   // ── Gateway balance pre-check ─────────────────────────────────────────────
   // Confirm the platform depositor has enough confirmed balance before
   // calling /v1/transfer. Unknown balance is not treated as zero and does not
-  // proceed into a money-moving operation.
+  // proceed into a money-moving operation. Base is read only when Arc is short.
+  let source: typeof ARC | typeof BASE_SOURCE = ARC
   try {
     const balanceRes = await fetch(`${ARC.gatewayApi}/balances`, {
       method: 'POST',
@@ -261,11 +262,29 @@ export const POST = withWalletSession(async (request: NextRequest, sessionWallet
     }
     const availableAtomic = parseUnits(availableStr, 6)
     if (availableAtomic < netAtomic) {
-      await expireReservation(['pending_mint'], 'Gateway balance pre-check proved insufficient funds')
-      return NextResponse.json(
-        { error: 'Settlement is still pending, please try again in a few minutes.' },
-        { status: 409 },
-      )
+      const baseRes = await fetch(`${ARC.gatewayApi}/balances`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...arcPrivateMainnetHeaders(true),
+        },
+        body: JSON.stringify({
+          token: 'USDC',
+          sources: [{ depositor: platform, domain: BASE_SOURCE.gatewayDomain }],
+        }),
+        signal: AbortSignal.timeout(10_000),
+      })
+      const baseData = baseRes.ok ? await baseRes.json() as typeof balanceData : null
+      const baseStr = baseData?.balances?.find(entry => entry.domain === BASE_SOURCE.gatewayDomain)?.balance
+      if (typeof baseStr !== 'string' || !/^(?:0|[1-9]\d*)(?:\.\d{1,6})?$/.test(baseStr)) throw new Error('Base Gateway balance unavailable')
+      if (parseUnits(baseStr, 6) < netAtomic + BASE_FEE_RESERVE) {
+        await expireReservation(['pending_mint'], 'Gateway balance pre-check proved insufficient funds')
+        return NextResponse.json(
+          { error: 'This amount is not available for payout right now. Nothing was sent. Try a smaller amount or try again later.' },
+          { status: 409 },
+        )
+      }
+      source = BASE_SOURCE
     }
   } catch {
     await expireReservation(['pending_mint'], 'Gateway balance pre-check failed before transfer submission')
@@ -277,11 +296,11 @@ export const POST = withWalletSession(async (request: NextRequest, sessionWallet
   // wallet only; closes any race where a third party could front-run our mint.
   const spec = {
     version: 1,
-    sourceDomain: ARC.gatewayDomain,
+    sourceDomain: source.gatewayDomain,
     destinationDomain: ARC.gatewayDomain,
-    sourceContract: addressToBytes32(ARC.gatewayWallet),
+    sourceContract: addressToBytes32(source.gatewayWallet),
     destinationContract: addressToBytes32(ARC.gatewayMinter),
-    sourceToken: addressToBytes32(ARC.usdcAddress),
+    sourceToken: addressToBytes32(source.usdcAddress),
     destinationToken: addressToBytes32(ARC.usdcAddress),
     sourceDepositor: addressToBytes32(platform),
     destinationRecipient: addressToBytes32(sellerWallet),
@@ -293,7 +312,7 @@ export const POST = withWalletSession(async (request: NextRequest, sessionWallet
   }
   const burnIntent = {
     maxBlockHeight: maxUint256,
-    maxFee: parseUnits('2.01', 6),
+    maxFee: source === BASE_SOURCE ? BASE_FEE_RESERVE : parseUnits('2.01', 6),
     spec,
   }
 
