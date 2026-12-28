@@ -54,14 +54,15 @@ test('llms.txt exists, stays short and points to the spec, catalog and support',
   const guide = readFileSync('public/llms.txt', 'utf8')
   assert.equal(spec.externalDocs.url, 'https://mahshar.xyz/llms.txt')
   for (const text of ['https://mahshar.xyz/openapi.json', 'https://mahshar.xyz/api/openapi', 'https://mahshar.xyz/api/agent/discover',
-    'https://mahshar.xyz/api/proxy/{api_id}', '10% platform fee', 'PAYMENT-REQUIRED', 'Payment-Signature', 'Circle Gateway', 'support@mahshar.xyz']) assert.ok(guide.includes(text), text)
+    'https://mahshar.xyz/api/proxy/{api_id}', '10% platform fee', 'PAYMENT-REQUIRED', 'Payment-Signature', 'Circle Gateway', 'support@mahshar.xyz',
+    'marketplace on Arc', 'Arc (eip155:5042) or Base (eip155:8453)', '13 to 19 minutes']) assert.ok(guide.includes(text), text)
   assert.ok(guide.trimEnd().split('\n').length < 40)
   assert.doesNotMatch(guide, /\u2014/)
 })
 
 test('description and guidance explain the marketplace, discovery, proxy calls and the fee', () => {
   for (const text of [spec.info.description, spec.info['x-guidance']]) {
-    for (const phrase of ['marketplace on Arc', '700+ services', '/api/agent/discover', '/api/proxy/{api_id}', 'listed price plus a 10% platform fee', 'USDC', 'x402']) assert.ok(text.includes(phrase), phrase)
+    for (const phrase of ['marketplace on Arc', '700+ services', '/api/agent/discover', '/api/proxy/{api_id}', 'listed price plus a 10% platform fee', 'USDC', 'x402', 'or Base']) assert.ok(text.includes(phrase), phrase)
   }
 })
 

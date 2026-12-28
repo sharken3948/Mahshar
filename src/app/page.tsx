@@ -54,7 +54,7 @@ export default function LandingPage() {
               <span className={styles.heroAccent}>powered by</span>
               <span className={styles.heroAccent}>USDC.</span>
             </h1>
-            <p className={styles.heroDescription}>Mahshar is a live API marketplace where providers offer existing APIs and builders or autonomous agents discover and pay for calls with USDC on Arc Mainnet.</p>
+            <p className={styles.heroDescription}>Mahshar is a live API marketplace where providers offer existing APIs and builders or autonomous agents discover and pay for calls with USDC. Agents can pay on Arc or Base.</p>
             <div className={styles.heroActions}>
               <Link href="/seller" className={`${styles.heroButton} ${styles.sellerButton}`}>List Your API <ArrowIcon /></Link>
               <Link href="/buyer" className={`${styles.heroButton} ${styles.marketButton}`}>Buy in Marketplace <ArrowIcon /></Link>

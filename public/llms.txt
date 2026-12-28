@@ -1,7 +1,7 @@
 # Mahshar
 
-Mahshar is a pay-per-call API marketplace on Arc Mainnet (eip155:5042).
-Agents find API services and pay for each call in USDC over x402.
+Mahshar is a pay-per-call API marketplace on Arc.
+Agents find API services and pay for each call in USDC over x402, on Arc (eip155:5042) or Base (eip155:8453).
 
 ## Discover services (free)
 
@@ -16,11 +16,11 @@ Each entry has its id, description, listed price, method, inputs and proxy_url.
 https://mahshar.xyz/api/proxy/{api_id}
 
 You pay the listed price plus a 10% platform fee.
-USDC must be deposited in Circle Gateway first. A plain wallet balance is not enough.
+Deposit USDC in Circle Gateway first, on the network you will pay with. A plain wallet balance is not enough. A Base deposit takes about 13 to 19 minutes to be credited.
 
 1. Send the request without payment, using the listing's method and declared inputs.
 2. Read the 402 response. The PAYMENT-REQUIRED header is base64 JSON with the exact amount.
-3. Sign that payment with your own wallet.
+3. Choose the Arc or Base option and sign it with your own wallet.
 4. Repeat the identical request with the Payment-Signature header.
 
 The API result is in the response field of the returned JSON.

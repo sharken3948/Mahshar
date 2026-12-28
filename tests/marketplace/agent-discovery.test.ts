@@ -148,3 +148,26 @@ test('machine URLs ignore a spoofed request Host and use MARKETPLACE_ORIGIN', as
   assert.equal(payload.proxy_urls.envelope, 'https://mahshar.xyz/api/proxy')
   assert.equal(JSON.stringify(payload).includes('attacker.example'), false)
 })
+
+test('agent discovery lists the networks PAYMENT_NETWORKS enables, with Arc as the default', async () => {
+  reset()
+  const verifyingContract = '0x77777777Dcc4d5A8B6E418Fd04D8997ef11000eE'
+  const entry = (chainId: number, label: string, usdc_asset: string) => ({
+    network: `eip155:${chainId}`, label, chainId, usdc_asset,
+    payment_domain: { name: 'GatewayWalletBatched', version: '1', chainId, verifyingContract },
+    gateway_api: 'https://gateway-api.circle.com',
+  })
+  const arc = entry(5042, 'Arc Mainnet', '0x3600000000000000000000000000000000000000')
+  const base = entry(8453, 'Base', '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913')
+  try {
+    for (const [value, networks] of [[undefined, [arc]], ['eip155:1', [arc]], ['eip155:5042,eip155:8453', [arc, base]]] as const) {
+      if (value === undefined) delete process.env.PAYMENT_NETWORKS
+      else process.env.PAYMENT_NETWORKS = value
+      const payload = await (await discover(new NextRequest('https://mahshar.xyz/api/agent/discover'))).json()
+      assert.equal(JSON.stringify(payload.networks), JSON.stringify(networks), String(value))
+      assert.equal(payload.network, arc.network)
+      assert.equal(payload.usdc_asset, arc.usdc_asset)
+      assert.deepEqual(payload.payment_domain, arc.payment_domain)
+    }
+  } finally { delete process.env.PAYMENT_NETWORKS }
+})

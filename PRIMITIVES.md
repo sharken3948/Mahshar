@@ -316,7 +316,7 @@ add `Payment-Signature` unless deliberately performing a real payment. See
 | Surface | Current status |
 | --- | --- |
 | Arc Mainnet site | Live at `https://mahshar.xyz`. |
-| Public discovery | Live at `/api/agent/discover`; advertises `eip155:5042`. |
+| Public discovery | Live at `/api/agent/discover`; advertises `eip155:5042`; 402 responses also offer `eip155:8453`. |
 | Browser/HTTP paid flow | The underlying Arc Mainnet x402 settlement and delivery path has been Production-verified end to end through MCP. The browser UI itself was not independently exercised by that verification. The public Memo transaction remains separate evidence. |
 | MCP discovery | Live through `search_apis` and `get_api` at `/api/mcp`. |
 | MCP paid execution | Production-verified end to end with external signing, real Arc Mainnet settlement, paid API delivery, same-authorization replay without duplicate payment, and verified buyer/seller/platform accounting. |

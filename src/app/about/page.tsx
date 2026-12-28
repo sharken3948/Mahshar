@@ -30,7 +30,7 @@ export default function AboutPage() {
               <div className={styles.heroCopy}>
                 <p className={styles.eyebrow}>WHAT IS MAHSHAR?</p>
                 <h1>APIs become economic building blocks for agents.</h1>
-                <p className={styles.heroLead}>Mahshar is a live API marketplace and payment-aware access layer operating on Arc Mainnet. Providers can offer an existing endpoint at a per-call USDC price, while builders and autonomous agents can discover it, pay for a request, and receive the result through one coherent interface.</p>
+                <p className={styles.heroLead}>Mahshar is a live API marketplace and payment-aware access layer on Arc that also accepts agent payments on Base. Providers can offer an existing endpoint at a per-call USDC price, while builders and autonomous agents can discover it, pay for a request, and receive the result through one coherent interface.</p>
                 <p className={styles.heroNote}>Mahshar connects the transaction. It does not own or replace the provider’s backend.</p>
                 <div className={styles.actions}>
                   <Link href="/marketplace" className={styles.primaryButton}>Explore Marketplace <ArrowIcon /></Link>
@@ -78,7 +78,7 @@ export default function AboutPage() {
                 {['Request', '402 Payment Required', 'USDC authorization', 'Paid request', 'API response'].map((label, index) => <div key={label}><span>{index + 1}</span><strong>{label}</strong>{index < 4 && <i aria-hidden="true">↓</i>}</div>)}
               </div>
             </div>
-            <p className={styles.protocolNote}>Mahshar’s current payment architecture applies this flow with USDC on Arc Mainnet.</p>
+            <p className={styles.protocolNote}>Agents can pay with USDC on Arc or Base. Sellers are always paid on Arc.</p>
           </div>
         </section>
 
@@ -95,7 +95,7 @@ export default function AboutPage() {
                 <span className={styles.contextMark}>A</span>
                 <p className={styles.eyebrow}>WHY ARC?</p>
                 <h2>The network behind Mahshar’s production payment contract.</h2>
-                <p>Arc is an open Layer-1 network purpose-built for programmable money in Circle’s ecosystem. Mahshar’s implemented production x402 architecture targets Arc Mainnet; that is an implementation choice, not a claim that Mahshar operates or represents Arc.</p>
+                <p>Arc is an open Layer-1 network purpose-built for programmable money in Circle’s ecosystem. Mahshar runs on Arc and also accepts agent payments on Base. That is an implementation choice, not a claim that Mahshar operates or represents Arc.</p>
               </article>
             </div>
           </div>

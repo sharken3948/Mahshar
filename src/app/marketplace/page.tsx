@@ -7,19 +7,19 @@ import styles from './marketplace.module.css'
 
 export const metadata: Metadata = {
   title: 'API Marketplace | Mahshar',
-  description: 'Discover APIs for AI agents and applications, with pay-per-call USDC payments via x402 on Arc Mainnet.',
+  description: 'Discover APIs for AI agents and applications, with pay-per-call USDC payments via x402 on Arc or Base.',
   alternates: { canonical: '/marketplace' },
   openGraph: {
     type: 'website',
     siteName: 'Mahshar',
     title: 'API Marketplace | Mahshar',
-    description: 'Discover APIs for AI agents and applications, with pay-per-call USDC payments via x402 on Arc Mainnet.',
+    description: 'Discover APIs for AI agents and applications, with pay-per-call USDC payments via x402 on Arc or Base.',
     url: '/marketplace',
   },
   twitter: {
     card: 'summary',
     title: 'API Marketplace | Mahshar',
-    description: 'Discover APIs for AI agents and applications, with pay-per-call USDC payments via x402 on Arc Mainnet.',
+    description: 'Discover APIs for AI agents and applications, with pay-per-call USDC payments via x402 on Arc or Base.',
   },
 }
 
@@ -34,7 +34,7 @@ export default async function MarketplacePage() {
             <div className={styles.breadcrumb}><Link href="/">Explore</Link><span>›</span><strong>Marketplace</strong></div>
             <p className={styles.eyebrow}>PUBLIC API CATALOG</p>
             <h1>APIs for AI agents,<span>paid per call with USDC.</span></h1>
-            <p className={styles.lead}>Discover active APIs on Mahshar’s public marketplace. Listings use x402 pay-per-call payments on Arc Mainnet, while execution remains in the existing buyer application.</p>
+            <p className={styles.lead}>Discover active APIs on Mahshar’s public marketplace. Agents can pay per call with x402 on Arc or Base, while execution remains in the existing buyer application.</p>
             <div className={styles.heroLinks}>
               <Link href="/buyer" className={styles.primaryButton}>Use an API</Link>
               <Link href="/agents" className={styles.secondaryButton}>Build for AI agents</Link>
@@ -61,7 +61,7 @@ export default async function MarketplacePage() {
                     <h2><Link href={apiListingPath(listing)}>{listing.name}</Link></h2>
                     <p className={styles.description}>{listing.description}</p>
                     <div className={styles.cardFooter}>
-                      <div><strong>{formatUsdc(listing.pricePerCall)} USDC</strong><span>per call · x402 on Arc</span></div>
+                      <div><strong>{formatUsdc(listing.pricePerCall)} USDC</strong><span>per call · x402 on Arc or Base</span></div>
                       <Link href={apiListingPath(listing)} className={styles.detailsLink}>View API <span aria-hidden="true">→</span></Link>
                     </div>
                   </article>

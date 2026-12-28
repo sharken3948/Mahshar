@@ -3,6 +3,7 @@ import { createServiceClient } from '@/lib/supabase/server'
 import { agentExecutionContract } from '@/lib/marketplace/agent-contract'
 import { enforceRateLimit } from '@/lib/rate-limit'
 import { marketplaceOrigin } from '@/lib/marketplace/server'
+import { CHAINS, enabledNetworks } from '@/lib/payment-networks'
 
 export const runtime = 'nodejs'
 
@@ -146,29 +147,26 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({
       marketplace: 'Mahshar',
-      description: 'AI-powered API marketplace with USDC nanopayments via x402 on Arc Mainnet',
+      description: 'AI-powered API marketplace with USDC nanopayments via x402 on Arc or Base',
       network: 'eip155:5042',
-      networks: [
-        {
-          network: 'eip155:5042',
-          label: 'Arc Mainnet',
-          chainId: 5042,
-          usdc_asset: '0x3600000000000000000000000000000000000000',
-          payment_domain: {
-            name: 'GatewayWalletBatched',
-            version: '1',
-            chainId: 5042,
-            verifyingContract: '0x77777777Dcc4d5A8B6E418Fd04D8997ef11000eE',
-          },
-          gateway_api: 'https://gateway-api.circle.com',
-        },
-      ],
-      network_note: 'All payment requirements and domains target Arc Mainnet only.',
+      networks: enabledNetworks().map(network => {
+        const chain = CHAINS[network]
+        const chainId = Number(network.split(':')[1])
+        return {
+          network,
+          label: chain.label,
+          chainId,
+          usdc_asset: chain.usdc,
+          payment_domain: { name: 'GatewayWalletBatched', version: '1', chainId, verifyingContract: chain.gatewayWallet },
+          gateway_api: chain.facilitatorUrl,
+        }
+      }),
+      network_note: 'Agents can pay on Arc (eip155:5042) or Base (eip155:8453). The top-level network, usdc_asset and payment_domain fields describe Arc, the default. Sellers are always paid on Arc.',
       payment_protocol: 'x402',
       payment_recipient: paymentRecipient,
       contract_version: '2.2',
       openapi_url: `${publicOrigin}/api/openapi`,
-      prerequisite: 'USDC must be pre-deposited into the Circle Gateway for the selected network before making payments. A raw EOA USDC balance is not accepted — the facilitator checks Circle Gateway balance, not the token contract. Use the matching entry in `networks` for the Gateway API and payment domain; production agents should select Arc Mainnet (`eip155:5042`).',
+      prerequisite: 'Deposit USDC into Circle Gateway on the network you will pay with. A plain wallet balance is not accepted. Use the matching entry in `networks` for the payment domain. A Base deposit takes about 13 to 19 minutes to be credited. After that, payments from it are instant.',
       payment_domain: {
         name: 'GatewayWalletBatched',
         version: '1',
@@ -200,7 +198,7 @@ export async function GET(request: NextRequest) {
         validAfter: 'Unix timestamp (seconds) before which the authorization is not valid. Recommended: Math.floor(Date.now() / 1000) - 600 to allow 10 minutes of clock-skew grace.',
         validBefore: 'Unix timestamp (seconds) after which the authorization expires. Recommended: Math.floor(Date.now() / 1000) + 604900 (~7 days). Must be passed as BigInt in the EIP-712 message.',
       },
-      how_to_pay: 'Use the selected listing\'s proxy_url, proxy_style, request.outer_method, and request body contract. Probe without Payment-Signature; decode the base64 x402 v2 PAYMENT-REQUIRED header and choose eip155:5042. Sign TransferWithAuthorization using the advertised amount, payTo, asset and EIP-712 domain. Retry the byte-identical URL/body with Payment-Signature. A settled response includes standard PAYMENT-RESPONSE metadata plus payment, delivery_state, attemptId, and purchase_access_token in the JSON wrapper.',
+      how_to_pay: 'Use the selected listing\'s proxy_url, proxy_style, request.outer_method, and request body contract. Probe without Payment-Signature; decode the base64 x402 v2 PAYMENT-REQUIRED header and choose the entry for eip155:5042 (Arc) or eip155:8453 (Base). Sign TransferWithAuthorization using the advertised amount, payTo, asset and EIP-712 domain. Retry the byte-identical URL/body with Payment-Signature. A settled response includes standard PAYMENT-RESPONSE metadata plus payment, delivery_state, attemptId, and purchase_access_token in the JSON wrapper.',
       payment_signature_schema: {
         note: 'Construct this object, JSON.stringify it, base64-encode the result, and send as the Payment-Signature request header.',
         shape: {
@@ -228,7 +226,7 @@ export async function GET(request: NextRequest) {
       settlement_response: {
         header: 'PAYMENT-RESPONSE',
         encoding: 'base64 JSON',
-        schema: { success: true, payer: '<verified payer>', transaction: '<Circle settlement identity or empty string>', network: 'eip155:5042', amount: '<atomic USDC>' },
+        schema: { success: true, payer: '<verified payer>', transaction: '<Circle settlement identity or empty string>', network: '<the network you paid on, eip155:5042 or eip155:8453>', amount: '<atomic USDC>' },
       },
       recovery: {
         delivery_states: ['NOT_STARTED', 'IN_PROGRESS', 'SUCCEEDED', 'FAILED_RETRYABLE', 'FAILED_FINAL', 'UNKNOWN'],

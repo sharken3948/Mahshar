@@ -120,9 +120,9 @@ test('homepage structured data is conservative and safely serialized', () => {
 
 test('homepage metadata is brand-first and describes the implemented marketplace', () => {
   assert.equal(HOME_TITLE, 'Mahshar | API Marketplace for AI Agents')
-  assert.equal(HOME_DESCRIPTION, 'Mahshar is an API marketplace where AI agents and builders discover APIs and pay per call with USDC on Arc Mainnet.')
+  assert.equal(HOME_DESCRIPTION, 'Mahshar is an API marketplace where AI agents and builders discover APIs and pay per call with USDC on Arc or Base.')
   assert.ok(HOME_DESCRIPTION.length <= 160)
-  for (const term of ['API marketplace', 'AI agents', 'pay per call', 'USDC', 'Arc']) {
+  for (const term of ['API marketplace', 'AI agents', 'pay per call', 'USDC', 'Arc', 'Base']) {
     assert.ok(HOME_DESCRIPTION.includes(term), term)
   }
   const home = read('src/app/page.tsx')

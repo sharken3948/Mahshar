@@ -1,11 +1,11 @@
 # Mahshar
 
-**The API marketplace for humans and autonomous agents, powered by USDC on Arc.**
+**The API marketplace for humans and autonomous agents, powered by USDC on Arc, with agent payments on Arc or Base.**
 
 Mahshar lets API providers monetize existing endpoints without rebuilding billing infrastructure. Buyers and autonomous agents can discover APIs, pay per call in USDC, and receive responses through Mahshar's payment-aware proxy.
 
 - **Live:** [https://mahshar.xyz](https://mahshar.xyz)
-- **Network:** Arc Mainnet
+- **Network:** Arc Mainnet. Agents can also pay on Base.
 - **Chain ID:** `5042`
 
 ## What Mahshar Does
@@ -78,7 +78,7 @@ Mahshar composes existing x402, MCP, Circle Gateway, USDC, Arc wallet, CCTP, and
 
 ## Arc Mainnet
 
-Mahshar's production network is Arc Mainnet, chain ID `5042` (`eip155:5042`). Marketplace prices, buyer payments, platform accounting, and seller earnings are denominated in USDC.
+Mahshar runs on Arc Mainnet (`eip155:5042`). Agents can also pay on Base (`eip155:8453`). The website buyer page pays on Arc, and sellers are always paid on Arc. Marketplace prices, buyer payments, platform accounting, and seller earnings are denominated in USDC.
 
 ### Public Arc Mainnet Verification
 

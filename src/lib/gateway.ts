@@ -2,7 +2,7 @@ import { BatchFacilitatorClient } from '@circle-fin/x402-batching/server'
 import { NextRequest, NextResponse } from 'next/server'
 import { parsePayment, settleDurably, type SettlementResult } from '@/lib/payments/settlement'
 import { settlementStorageReady, settlementStore } from '@/lib/payments/server'
-import { ARC_MAINNET } from '@/lib/arc'
+import { CHAINS, enabledNetworks, KNOWN_NETWORKS, type NetworkId } from '@/lib/payment-networks'
 import { encodePaymentResponseHeader } from '@x402/core/http'
 import type { Network } from '@x402/core/types'
 import { marketplaceOrigin } from '@/lib/marketplace/server'
@@ -14,44 +14,6 @@ import type { BazaarExtension } from '@/lib/marketplace/bazaar-extension'
 // because reading decimals() at request time would add an RPC round-trip to
 // every 402 response with no real safety benefit for a fixed asset.
 const USDC_DECIMALS = 6
-
-type NetworkId = 'eip155:5042' | 'eip155:8453'
-type ChainConfig = {
-  usdc: `0x${string}`
-  gatewayWallet: `0x${string}`
-  gatewayMinter?: `0x${string}`
-  gatewayDomain: number
-  facilitatorUrl: string
-  gatewayClientChain: 'arc' | 'base'
-}
-
-const CHAINS: Record<NetworkId, ChainConfig> = {
-  'eip155:5042': {
-    usdc: ARC_MAINNET.usdcAddress,
-    gatewayWallet: ARC_MAINNET.gatewayWallet,
-    gatewayMinter: '0x2222222d7164433c4C09B0b0D809a9b52C04C205',
-    gatewayDomain: ARC_MAINNET.gatewayDomain,
-    facilitatorUrl: 'https://gateway-api.circle.com',
-    gatewayClientChain: 'arc',
-  },
-  'eip155:8453': {
-    usdc: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
-    gatewayWallet: '0x77777777Dcc4d5A8B6E418Fd04D8997ef11000eE',
-    gatewayMinter: '0x2222222d7164433c4C09B0b0D809a9b52C04C205',
-    gatewayDomain: 6,
-    facilitatorUrl: 'https://gateway-api.circle.com',
-    gatewayClientChain: 'base',
-  },
-}
-
-// Every network a past payment may have used; Arc stays first.
-const KNOWN_NETWORKS: NetworkId[] = ['eip155:5042', 'eip155:8453']
-
-/** Networks open for new payments. Arc is always on; unknown values are ignored. */
-function enabledNetworks(): NetworkId[] {
-  const requested = (process.env.PAYMENT_NETWORKS ?? '').split(',').map(value => value.trim())
-  return KNOWN_NETWORKS.filter(network => network === 'eip155:5042' || requested.includes(network))
-}
 
 const platformWallet = verifyPlatformWalletConfiguration()
 const PLATFORM_ADDRESS = platformWallet.address

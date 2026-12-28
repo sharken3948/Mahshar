@@ -4,7 +4,7 @@ info:
   version: 2.2.0
   description: |
     Public machine interface for discovering and purchasing proxied APIs with
-    Circle Gateway x402 v2 on Arc Mainnet (chain 5042, CAIP-2 eip155:5042).
+    Circle Gateway x402 v2 on Arc (eip155:5042) or Base (eip155:8453).
     Seller upstream URLs and credentials are never part of this contract.
     Listing-specific path/query/body declarations are returned by discovery;
     this static document defines their transport but does not generate one
@@ -193,7 +193,7 @@ components:
       required: [scheme, network, asset, amount, payTo, maxTimeoutSeconds, extra]
       properties:
         scheme: { const: exact }
-        network: { const: 'eip155:5042' }
+        network: { enum: ['eip155:5042', 'eip155:8453'] }
         asset: { type: string }
         amount: { type: string, pattern: '^[0-9]+$' }
         payTo: { type: string }

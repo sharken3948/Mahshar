@@ -70,7 +70,7 @@ export default async function ApiDetailPage({ params }: ApiPageProps) {
                   <Fact label="HTTP method" value={listing.method} />
                   <Fact label="Category" value={listing.category} />
                   <Fact label="Payment model" value="x402 pay per call" />
-                  <Fact label="Network" value="Arc Mainnet" />
+                  <Fact label="Network" value="Arc or Base for agents, Arc on the website" />
                   <Fact label="Authentication" value={authenticationLabel(listing.authType)} />
                   <Fact label="Endpoint status" value={listing.verified ? 'Endpoint checked' : 'Not currently checked'} />
                   {listing.score !== null && <Fact label="AI score" value={formatNumber(listing.score)} />}
@@ -85,7 +85,7 @@ export default async function ApiDetailPage({ params }: ApiPageProps) {
               <small>per API call</small>
               <ul>
                 <li>x402 payment model</li>
-                <li>Arc Mainnet</li>
+                <li>Arc or Base for agents, Arc on the website</li>
                 <li>{listing.method} request</li>
               </ul>
               <Link href="/buyer" className={styles.primaryButton}>Open buyer application</Link>

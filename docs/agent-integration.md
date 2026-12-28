@@ -10,7 +10,8 @@ Use the discovery `limit` (1–100) and `offset` parameters and follow
 
 Before signing, compare the challenge `payTo` with discovery's
 `payment_recipient`, and compare the challenge EIP-712 name, version, and
-verifying contract with discovery's `payment_domain`. Reject any mismatch.
+verifying contract with the matching entry in discovery's `networks`. Reject any
+mismatch.
 
 ## Selecting and constructing a call
 
@@ -22,19 +23,19 @@ GET never forwards a body. POST, PUT, and DELETE accept JSON bodies; DELETE may
 omit it. Buyer-supplied headers are intentionally not forwarded. Seller auth is
 injected server-side.
 
-## x402 v2 and Arc Mainnet
+## x402 v2 on Arc and Base
 
 1. Send the exact intended request without `Payment-Signature`.
 2. Expect HTTP 402, body `{}`, and base64 JSON in `PAYMENT-REQUIRED`.
-3. Validate `x402Version=2`, `scheme=exact`, `network=eip155:5042`, the Arc USDC
-   asset, amount, payTo, timeout, and Gateway EIP-712 domain.
+3. Validate `x402Version=2`, `scheme=exact`, `network` is `eip155:5042` (Arc) or
+   `eip155:8453` (Base), that network's USDC asset, amount, payTo, timeout, and Gateway EIP-712 domain.
 4. Sign `TransferWithAuthorization` with a unique bytes32 nonce and the installed
    Circle batching client's required validity window.
 5. Retry the byte-identical URL/body with the base64 x402 v2 payload in
    `Payment-Signature`.
 
-The installed Circle `GatewayClient` requires `chain: 'arc'` and an explicit
-`rpcUrl`. The facilitator path retains `arcPrivateMainnet` and the
+For Arc, `GatewayClient` requires `chain: 'arc'` and an explicit `rpcUrl`. For
+Base, use `chain: 'base'`. The facilitator path retains `arcPrivateMainnet` and the
 `X-ARC-PRIVATE-MAINNET-ENABLED` behavior required by the installed SDK.
 
 Every accounted response carries base64 x402 v2 `PAYMENT-RESPONSE`, independently
@@ -126,7 +127,7 @@ MAHSHAR_AGENT_E2E_PRIVATE_KEY="$LOCAL_TEST_SIGNER_KEY" \
 npx tsx scripts/mahshar-agent-e2e.mts
 ```
 
-The wallet must already have Arc Mainnet Gateway USDC. The catalog must contain
+This test script pays on Arc only, so the wallet needs USDC in Gateway on Arc. The catalog must contain
 one qualifying GET/path listing, one envelope listing, and one envelope listing
 declaring the controlled `mode=server-error` path. The harness stores only
 purchase capabilities in `.mahshar-agent-capabilities.json` with mode 0600; the

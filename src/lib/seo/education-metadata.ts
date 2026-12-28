@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 
 export const aboutMetadata = {
   title: 'About Mahshar',
-  description: 'Learn how Mahshar connects API providers, builders, and AI agents through public discovery and pay-per-call USDC access on Arc Mainnet.',
+  description: 'Learn how Mahshar connects API providers, builders, and AI agents through public discovery and pay-per-call USDC access on Arc or Base.',
   alternates: { canonical: '/about' },
   openGraph: {
     type: 'website',

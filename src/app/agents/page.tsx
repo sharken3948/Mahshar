@@ -26,7 +26,7 @@ const features = [
   { icon: 'discover' as const, title: 'Machine-readable discovery', copy: 'The discovery endpoint returns active listings with methods, proxy URLs, request metadata, prices, and response contracts.' },
   { icon: 'agent' as const, title: 'MCP V1', copy: 'The stateless MCP endpoint supports discovery, x402 challenge preparation, externally signed paid execution, and purchase-scoped recovery.' },
   { icon: 'api' as const, title: 'Two proxy styles', copy: 'Listings declare either a direct path route for matching GET or POST calls, or the envelope route for GET, POST, PUT, and DELETE.' },
-  { icon: 'payment' as const, title: 'Arc Mainnet x402', copy: 'Paid calls use x402 v2 payment requirements for Arc Mainnet and settle against the payment terms returned by the 402 challenge.' },
+  { icon: 'payment' as const, title: 'x402 on Arc or Base', copy: 'Paid calls use x402 v2 in USDC on Arc or Base and settle against the payment terms returned by the 402 challenge.' },
   { icon: 'auth' as const, title: 'Purchase access', copy: 'Paid responses include a purchase capability that can retrieve only the private response for that exact purchase.' },
 ]
 
@@ -80,7 +80,7 @@ export default function AgentsPage() {
             <div className={styles.workflow}>
               <article className={styles.workflowCard}><h3>Discover</h3><p>Fetch active listings from <code className={styles.inlineCode}>/api/agent/discover</code> and follow its pagination contract.</p></article>
               <article className={styles.workflowCard}><h3>Inspect</h3><p>Use the listing method, proxy style, request metadata, schemas when present, and advertised price.</p></article>
-              <article className={styles.workflowCard}><h3>Authorize payment</h3><p>Probe without a payment signature, validate the returned Arc Mainnet x402 v2 requirement, then sign its authorization.</p></article>
+              <article className={styles.workflowCard}><h3>Authorize payment</h3><p>Probe without a payment signature, choose the Arc or Base option, validate it, then sign its authorization.</p></article>
               <article className={styles.workflowCard}><h3>Execute and retain access</h3><p>Replay the identical request with the payment signature and persist the returned purchase-access capability.</p></article>
             </div>
           </div>
