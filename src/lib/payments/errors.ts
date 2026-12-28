@@ -3,7 +3,7 @@ const PAYMENT_MESSAGES: Record<string, string> = {
   payment_verification_service_unavailable: 'Circle payment verification is temporarily unavailable. No payment was submitted. Please try again later.',
   payment_storage_or_verification_unavailable: 'Payment recording or verification is temporarily unavailable. Please try again later.',
   payment_processing_unavailable: 'The payment service could not process this authorization. No payment was submitted. Please try again later.',
-  verification_failed: 'The payment authorization could not be verified. Check your Arc network and Mahshar Balance, then approve a fresh request.',
+  verification_failed: 'The payment authorization could not be verified. Check your payment network and Gateway balance, then approve a fresh request.',
   payment_accounting_unavailable: 'The payment may have settled, but its purchase record is still being finalized. Do not approve another payment for this request.',
   settlement_confirmation_pending: 'The payment was submitted, but confirmation is still being recorded. Do not approve another payment for this request.',
   settlement_unknown: 'The payment submission has an uncertain status and needs review. Do not approve another payment for this request.',

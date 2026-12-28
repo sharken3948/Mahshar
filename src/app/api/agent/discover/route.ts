@@ -3,7 +3,7 @@ import { createServiceClient } from '@/lib/supabase/server'
 import { agentExecutionContract } from '@/lib/marketplace/agent-contract'
 import { enforceRateLimit } from '@/lib/rate-limit'
 import { marketplaceOrigin } from '@/lib/marketplace/server'
-import { CHAINS, enabledNetworks } from '@/lib/payment-networks'
+import { publicPaymentNetworks } from '@/lib/payment-networks'
 
 export const runtime = 'nodejs'
 
@@ -149,18 +149,7 @@ export async function GET(request: NextRequest) {
       marketplace: 'Mahshar',
       description: 'AI-powered API marketplace with USDC nanopayments via x402 on Arc or Base',
       network: 'eip155:5042',
-      networks: enabledNetworks().map(network => {
-        const chain = CHAINS[network]
-        const chainId = Number(network.split(':')[1])
-        return {
-          network,
-          label: chain.label,
-          chainId,
-          usdc_asset: chain.usdc,
-          payment_domain: { name: 'GatewayWalletBatched', version: '1', chainId, verifyingContract: chain.gatewayWallet },
-          gateway_api: chain.facilitatorUrl,
-        }
-      }),
+      networks: publicPaymentNetworks(),
       network_note: 'Agents can pay on Arc (eip155:5042) or Base (eip155:8453). The top-level network, usdc_asset and payment_domain fields describe Arc, the default. Sellers are always paid on Arc.',
       payment_protocol: 'x402',
       payment_recipient: paymentRecipient,

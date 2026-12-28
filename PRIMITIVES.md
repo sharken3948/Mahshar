@@ -126,7 +126,7 @@ framework-neutral request examples.
 
 **What it does.** Active listings are projected into a bounded public execution
 contract containing method, proxy URL and style, request constraints, examples,
-response wrapper, Arc network information, x402 payment domain, rate limits,
+response wrapper, Arc and Base network information, x402 payment domain, rate limits,
 and recovery instructions.
 
 **Why reuse it.** Agents need enough structured information to construct a
@@ -149,8 +149,8 @@ and the configured canonical marketplace origin.
 **Reuse status:** reusable with adaptation.
 
 **Production verification.** The public discovery endpoint is live on
-`mahshar.xyz` and advertises Arc Mainnet (`eip155:5042`). Discovery validation
-and pagination have focused local coverage.
+`mahshar.xyz` and advertises Arc Mainnet (`eip155:5042`) and Base
+(`eip155:8453`). Discovery validation and pagination have focused local coverage.
 
 **Known limitations.** The DTO and listing source are versioned inside the
 Mahshar application rather than as an independent schema package.

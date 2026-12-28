@@ -40,3 +40,19 @@ export function enabledNetworks(): NetworkId[] {
   const requested = (process.env.PAYMENT_NETWORKS ?? '').split(',').map(value => value.trim())
   return KNOWN_NETWORKS.filter(network => network === 'eip155:5042' || requested.includes(network))
 }
+
+/** The networks list agents see in discovery and AI matching. */
+export function publicPaymentNetworks() {
+  return enabledNetworks().map(network => {
+    const chain = CHAINS[network]
+    const chainId = Number(network.split(':')[1])
+    return {
+      network,
+      label: chain.label,
+      chainId,
+      usdc_asset: chain.usdc,
+      payment_domain: { name: 'GatewayWalletBatched', version: '1', chainId, verifyingContract: chain.gatewayWallet },
+      gateway_api: chain.facilitatorUrl,
+    }
+  })
+}

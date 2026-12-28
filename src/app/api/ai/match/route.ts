@@ -5,6 +5,7 @@ import type { ApiListing } from '@/types';
 import { enforceRateLimit } from '@/lib/rate-limit';
 import { agentExecutionContract, type AgentListingRow } from '@/lib/marketplace/agent-contract';
 import { marketplaceOrigin } from '@/lib/marketplace/server';
+import { publicPaymentNetworks } from '@/lib/payment-networks';
 import { readBoundedJson, RequestBodyError } from '@/lib/request-body';
 
 export const runtime = 'nodejs';
@@ -78,6 +79,7 @@ export async function POST(request: NextRequest) {
     discovery_url: `${publicOrigin}/api/agent/discover`,
     openapi_url: `${publicOrigin}/api/openapi`,
     network: 'eip155:5042',
+    networks: publicPaymentNetworks(),
     payment_protocol: 'x402',
     apis: safeMatched,
     reasoning: matchResult.reasoning,

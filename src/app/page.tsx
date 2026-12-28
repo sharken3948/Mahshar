@@ -116,7 +116,7 @@ function EcosystemCard() {
           <path d="M205 207 C262 207 256 151 330 132 C404 151 398 207 455 207" />
         </svg>
         <EcosystemItem title="AI Agents" copy={<>Find the tools<br />you need</>} icon={<AgentIcon />} />
-        <EcosystemItem title="USDC Payments" copy={<>Per-request access<br />on Arc Mainnet</>} icon={<WalletIcon />} />
+        <EcosystemItem title="USDC Payments" copy={<>Per-request access<br />on Arc or Base</>} icon={<WalletIcon />} />
         <EcosystemItem title="API Providers" copy={<>Offer existing<br />API access</>} icon={<CodeIcon />} />
         <EcosystemItem title={<>Builders &amp;<br />Agents</>} copy={<>Discover APIs<br />when needed</>} icon={<GrowthIcon />} />
         <div className={styles.centralHub}>

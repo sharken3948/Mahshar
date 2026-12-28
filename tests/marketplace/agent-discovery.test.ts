@@ -5,6 +5,7 @@ import { agentExecutionContract } from '../../src/lib/marketplace/agent-contract
 import { readFileSync } from 'node:fs'
 import { NextRequest } from 'next/server'
 import { GET as discover } from '../../src/app/api/agent/discover/route'
+import { POST as match } from '../../src/app/api/ai/match/route'
 import { GET as openapi } from '../../src/app/api/openapi/route'
 import { reset, state } from './fixtures'
 
@@ -149,7 +150,7 @@ test('machine URLs ignore a spoofed request Host and use MARKETPLACE_ORIGIN', as
   assert.equal(JSON.stringify(payload).includes('attacker.example'), false)
 })
 
-test('agent discovery lists the networks PAYMENT_NETWORKS enables, with Arc as the default', async () => {
+test('agent discovery and AI matching list the networks PAYMENT_NETWORKS enables, with Arc as the default', async () => {
   reset()
   const verifyingContract = '0x77777777Dcc4d5A8B6E418Fd04D8997ef11000eE'
   const entry = (chainId: number, label: string, usdc_asset: string) => ({
@@ -168,6 +169,13 @@ test('agent discovery lists the networks PAYMENT_NETWORKS enables, with Arc as t
       assert.equal(payload.network, arc.network)
       assert.equal(payload.usdc_asset, arc.usdc_asset)
       assert.deepEqual(payload.payment_domain, arc.payment_domain)
+      const matched = await match(new NextRequest('https://mahshar.xyz/api/ai/match', {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: 'weather' }),
+      }))
+      assert.equal(matched.status, 200)
+      const matchedPayload = await matched.json()
+      assert.equal(matchedPayload.network, arc.network)
+      assert.deepEqual(matchedPayload.networks, networks, String(value))
     }
   } finally { delete process.env.PAYMENT_NETWORKS }
 })

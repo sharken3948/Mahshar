@@ -122,7 +122,7 @@ function validatePaymentRequired(
   return selected
 }
 
-async function fetchPreflight(expectedAmount: bigint, expectedPayTo: string): Promise<PaymentOption> {
+async function fetchPreflight(expectedAmount: bigint, expectedPayTo: string): Promise<{ selected: PaymentOption; networks: string[] }> {
   const response = await fetch(TARGET_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -138,7 +138,9 @@ async function fetchPreflight(expectedAmount: bigint, expectedPayTo: string): Pr
   const header = response.headers.get('PAYMENT-REQUIRED')
   if (!header) fail('Preflight 402 is missing PAYMENT-REQUIRED')
   await response.body?.cancel().catch(() => undefined)
-  return validatePaymentRequired(decodePaymentRequired(header), expectedAmount, expectedPayTo)
+  const paymentRequired = decodePaymentRequired(header)
+  const selected = validatePaymentRequired(paymentRequired, expectedAmount, expectedPayTo)
+  return { selected, networks: (paymentRequired.accepts ?? []).map(option => String(option.network)) }
 }
 
 function printSideEffects(): void {
@@ -298,14 +300,14 @@ async function main(): Promise<void> {
   console.log(`Expected payment recipient: ${maskAddress(expectedPayTo)}`)
   printSideEffects()
 
-  const selected = await fetchPreflight(expectedAmount, expectedPayTo)
+  const { selected, networks } = await fetchPreflight(expectedAmount, expectedPayTo)
   console.log('Preflight checks: PASS')
   console.log(`- selected network: ${selected.network}`)
   console.log(`- selected amount: ${selected.amount} atomic USDC (0.001100 USDC)`)
   console.log(`- payment recipient: ${maskAddress(selected.payTo!)}`)
   console.log(`- verifying contract: ${maskAddress(selected.extra!.verifyingContract!)}`)
   console.log('- scheme: exact / GatewayWalletBatched v1 / x402 v2')
-  console.log('- Only Arc Mainnet was advertised')
+  console.log(`- networks offered, Arc first: ${networks.join(', ')}`)
 
   if (!execute) {
     console.log('\nExecution guard: --execute not present; exiting before key access, signing, or payment.')
