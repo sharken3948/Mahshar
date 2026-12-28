@@ -15,13 +15,14 @@ import type { BazaarExtension } from '@/lib/marketplace/bazaar-extension'
 // every 402 response with no real safety benefit for a fixed asset.
 const USDC_DECIMALS = 6
 
-type NetworkId = 'eip155:5042'
+type NetworkId = 'eip155:5042' | 'eip155:8453'
 type ChainConfig = {
   usdc: `0x${string}`
   gatewayWallet: `0x${string}`
   gatewayMinter?: `0x${string}`
+  gatewayDomain: number
   facilitatorUrl: string
-  gatewayClientChain: 'arc'
+  gatewayClientChain: 'arc' | 'base'
 }
 
 const CHAINS: Record<NetworkId, ChainConfig> = {
@@ -29,27 +30,42 @@ const CHAINS: Record<NetworkId, ChainConfig> = {
     usdc: ARC_MAINNET.usdcAddress,
     gatewayWallet: ARC_MAINNET.gatewayWallet,
     gatewayMinter: '0x2222222d7164433c4C09B0b0D809a9b52C04C205',
+    gatewayDomain: ARC_MAINNET.gatewayDomain,
     facilitatorUrl: 'https://gateway-api.circle.com',
     gatewayClientChain: 'arc',
   },
+  'eip155:8453': {
+    usdc: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
+    gatewayWallet: '0x77777777Dcc4d5A8B6E418Fd04D8997ef11000eE',
+    gatewayMinter: '0x2222222d7164433c4C09B0b0D809a9b52C04C205',
+    gatewayDomain: 6,
+    facilitatorUrl: 'https://gateway-api.circle.com',
+    gatewayClientChain: 'base',
+  },
 }
 
-const NETWORK_ORDER: NetworkId[] = ['eip155:5042']
+// Every network a past payment may have used; Arc stays first.
+const KNOWN_NETWORKS: NetworkId[] = ['eip155:5042', 'eip155:8453']
+
+/** Networks open for new payments. Arc is always on; unknown values are ignored. */
+function enabledNetworks(): NetworkId[] {
+  const requested = (process.env.PAYMENT_NETWORKS ?? '').split(',').map(value => value.trim())
+  return KNOWN_NETWORKS.filter(network => network === 'eip155:5042' || requested.includes(network))
+}
 
 const platformWallet = verifyPlatformWalletConfiguration()
 const PLATFORM_ADDRESS = platformWallet.address
 export const PLATFORM_PRIVATE_KEY = platformWallet.privateKey
 
-const facilitators = new Map<string, BatchFacilitatorClient>()
+const facilitators = new Map<NetworkId, BatchFacilitatorClient>()
 function facilitatorFor(networkId: NetworkId): BatchFacilitatorClient {
-  const url = CHAINS[networkId].facilitatorUrl
-  let f = facilitators.get(url)
+  let f = facilitators.get(networkId)
   if (!f) {
     // Arc Mainnet is behind the X-ARC-PRIVATE-MAINNET-ENABLED header until Circle's public GA;
     // without it, verify/settle against gateway-api.circle.com treats eip155:5042 as unsupported.
     const arcPrivateMainnet = networkId === 'eip155:5042'
-    f = new BatchFacilitatorClient({ url, arcPrivateMainnet })
-    facilitators.set(url, f)
+    f = new BatchFacilitatorClient({ url: CHAINS[networkId].facilitatorUrl, arcPrivateMainnet })
+    facilitators.set(networkId, f)
   }
   return f
 }
@@ -77,7 +93,7 @@ const MAX_PAYMENT_REQUIRED_HEADER_BYTES = 8190
 const encodeHeader = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64')
 
 export function build402Response(sellerPriceUsd: number, resourceUrl = '/api/proxy', bazaar?: BazaarExtension): NextResponse {
-  const accepts = NETWORK_ORDER.map(n => buildPaymentRequirements(n, sellerPriceUsd))
+  const accepts = enabledNetworks().map(n => buildPaymentRequirements(n, sellerPriceUsd))
   const buyerPrice = (sellerPriceUsd * (1 + BUYER_PLATFORM_FEE_RATE)).toFixed(6)
   const paymentRequired = {
     x402Version: 2,
@@ -131,7 +147,7 @@ export async function verifyAndSettlePayment(
   if (!Number.isSafeInteger(sellerAtomic) || sellerAtomic <= 0) return { success: false, error: 'invalid_amount', status: 400 }
   return settleDurably({
     payment, apiId, seller: sellerAddress, sellerAtomic: String(sellerAtomic),
-    candidates: NETWORK_ORDER.map(n => buildPaymentRequirements(n, sellerPriceUsd)),
+    candidates: KNOWN_NETWORKS.map(n => buildPaymentRequirements(n, sellerPriceUsd)), enabledNetworks: enabledNetworks(),
     facilitator: network => facilitatorFor(network as NetworkId), store: settlementStore(),
   })
 }

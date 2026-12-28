@@ -371,6 +371,7 @@ export default function BuyerPage() {
       let paymentRequired: PaymentRequired
       try {
         paymentRequired = JSON.parse(atob(paymentRequiredHeader)) as PaymentRequired
+        paymentRequired.accepts = (paymentRequired.accepts ?? []).filter(r => r.network === 'eip155:5042')
       } catch {
         setPaymentError('Invalid payment response from server')
         return

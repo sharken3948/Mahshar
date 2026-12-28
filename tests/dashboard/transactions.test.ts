@@ -356,3 +356,17 @@ test('withdrawal presentation labels net amounts and signs according to completi
   assert.doesNotMatch(expiredHtml, /Completed amount/)
   assert.doesNotMatch(expiredHtml, /−3 USDC/)
 })
+
+test('a Base settlement never shows an Arc explorer link but keeps its reference', async () => {
+  const base = attempt({ network: 'eip155:8453', settlement_identity: `circle:eip155:8453:${txHash}:${'c'.repeat(64)}` })
+  for (const toRecord of [purchaseTransaction, earningTransaction]) {
+    assert.equal(toRecord(purchase(), base)!.onchainTransaction, undefined)
+    assert.match(toRecord(purchase(), base)!.settlementReference ?? '', /^circle:eip155:8453:/)
+    assert.equal(toRecord(purchase(), attempt({ network: 'eip155:5042' }))!.onchainTransaction?.hash, txHash)
+  }
+  state.tables.purchases.push(purchase())
+  state.tables.x402_settlement_attempts.push(attempt({ binding: { network: 'eip155:8453' } }))
+  const result = await getWalletTransactions(alice.address, { filter: 'purchases', limit: 25, page: 1 }, createServiceClient() as never)
+  assert.equal(result.records.length, 1)
+  assert.equal(result.records[0].onchainTransaction, undefined)
+})

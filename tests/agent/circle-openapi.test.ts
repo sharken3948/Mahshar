@@ -141,8 +141,8 @@ test('live discovery and unpaid 402 challenges still match the served file', { s
     assert.equal(response.status, 402)
     const challenge = JSON.parse(Buffer.from(response.headers.get('payment-required')!, 'base64').toString())
     assert.ok(challenge.accepts.length)
+    assert.equal(challenge.accepts[0].network, 'eip155:5042')
     for (const accepted of challenge.accepts) {
-      assert.equal(accepted.network, 'eip155:5042')
       assert.equal((Number(accepted.amount) / 1_000_000).toFixed(6), operation['x-payment-info'].price.amount)
     }
   }

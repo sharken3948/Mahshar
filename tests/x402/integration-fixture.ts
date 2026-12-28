@@ -8,7 +8,7 @@ export class GatewayClient { constructor() { throw new Error('Unrelated Gateway 
 export function createViemAdapterFromPrivateKey() { throw new Error('Payout adapter forbidden in settlement tests') }
 export class BatchFacilitatorClient {
   constructor(config: Record<string, unknown>) { state.configs.push(config) }
-  async verify(_p: unknown, r: { network: string }) { state.verified++; return { isValid: r.network === 'eip155:5042', payer } }
+  async verify(_p: unknown, r: { network: string }) { state.verified++; return { isValid: ['eip155:5042', 'eip155:8453'].includes(r.network), payer } }
   async settle(_p: unknown, r: { network: string }) { state.settled++; if (state.disableAfterSettlement) state.listingActive = false; return { success: true, payer, network: r.network, transaction: 'sdk-canonical-id' } }
 }
 export function createServiceClient() {

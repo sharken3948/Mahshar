@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { NextRequest } from 'next/server.js'
@@ -119,4 +120,36 @@ test('the envelope route challenge is unchanged', async () => {
     body: JSON.stringify({ api_id: apiId, buyer_wallet: payer, method: 'POST', body: { address: '0x1' } }) }))
   assert.equal(response.status, 402)
   assert.deepEqual(decode(response), decode(build402Response(0.001, 'https://mahshar.xyz/api/proxy')))
+})
+
+// Header bytes recorded from main at 8cabdf1, before a second network existed.
+const ARC_ONLY_HEADERS_SHA256 = 'abe61639a1fc67d747f2beb2989400def8e7c2e0442a2e376a79a543d009d152'
+function headers(resource = 'https://mahshar.xyz/api/proxy/x') {
+  return [0.001, 0.1, 1.234567].flatMap(price => [undefined, bazaarExtension(get)]
+    .map(extension => build402Response(price, resource, extension).headers.get('payment-required')!))
+}
+
+test('without Base enabled the 402 header is byte-identical to the Arc-only release', () => {
+  try {
+    for (const value of [undefined, '', 'eip155:5042', 'base, eip155:1']) {
+      if (value === undefined) delete process.env.PAYMENT_NETWORKS
+      else process.env.PAYMENT_NETWORKS = value
+      assert.equal(createHash('sha256').update(headers().join('\n')).digest('hex'), ARC_ONLY_HEADERS_SHA256, String(value))
+    }
+  } finally { delete process.env.PAYMENT_NETWORKS }
+})
+
+test('with Base enabled both networks are offered, Arc first, and the header stays within the limit', () => {
+  try {
+    const arcOnly = decode(build402Response(0.001, url, bazaarExtension(get)))
+    for (const value of ['eip155:5042,eip155:8453', 'eip155:8453', ' eip155:8453 , eip155:5042 ']) {
+      process.env.PAYMENT_NETWORKS = value
+      const response = build402Response(0.001, url, bazaarExtension(get))
+      const { accepts, ...rest } = decode(response)
+      assert.deepEqual(accepts, [...arcOnly.accepts, { ...arcOnly.accepts[0], network: 'eip155:8453', asset: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913' }])
+      assert.deepEqual({ ...rest, accepts: arcOnly.accepts }, arcOnly)
+      assert.ok(rest.extensions.bazaar)
+      assert.ok(response.headers.get('payment-required')!.length <= 8190)
+    }
+  } finally { delete process.env.PAYMENT_NETWORKS }
 })

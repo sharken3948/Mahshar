@@ -143,7 +143,10 @@ class Query {
     rows = rows.map(r => {
       const selected = this.columns === '*' || this.columns.includes('(')
         ? { ...(this.table === 'api_listings' && this.columns === '*' && state.deletedAtColumn ? { deleted_at: null } : {}), ...structuredClone(r) }
-        : Object.fromEntries(this.columns.split(',').map(k => [k.trim(), structuredClone(r[k.trim()])]))
+        : Object.fromEntries(this.columns.split(',').map(k => {
+          const json = /^(\w+):(\w+)->>(\w+)$/.exec(k.trim())
+          return json ? [json[1], r[json[2]]?.[json[3]] ?? null] : [k.trim(), structuredClone(r[k.trim()])]
+        }))
       if (this.columns.includes('api_listings!inner(')) {
         const listing = (state.tables.api_listings ?? []).find(candidate => candidate.id === r.api_id)
         selected.api_listings = listing ? { name: listing.name } : null

@@ -96,7 +96,7 @@ function validatePaymentRequired(
   }
 
   const selected = mainnetOptions[0]
-  if (accepts.length !== 1) fail('Only Arc Mainnet may be advertised')
+  if (accepts[0] !== selected) fail('Arc Mainnet must be the first payment option')
   if (selected.scheme !== 'exact') {
     fail(`Unexpected payment scheme: ${String(selected.scheme)}`)
   }

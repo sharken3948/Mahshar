@@ -79,36 +79,37 @@ export async function recoverSettlement(store: Store, attempt: Attempt): Promise
 /** A DB claim is the only permission to invoke the irreversible SDK method. */
 export async function settleDurably(input: {
   payment: Payment; apiId: string; seller: string; sellerAtomic: string;
-  candidates: Requirements[]; facilitator: (network: string) => Facilitator; store: Store;
+  /** One entry per known network, default first. Networks missing from enabledNetworks only recover past payments. */
+  candidates: Requirements[]; enabledNetworks?: string[]; facilitator: (network: string) => Facilitator; store: Store;
 }): Promise<SettlementResult> {
   const { payment, store } = input
   let attempt: Attempt | null = null
   let submissionMayHaveOccurred = false
   try {
+    // The signature is bound to its chain, so a false network label fails /verify.
+    const wanted = (payment.accepted as { network?: unknown } | null | undefined)?.network
+    const chosen = input.candidates.find(r => r.network === wanted) ?? input.candidates[0]
+    const enabled = wanted === undefined || !input.enabledNetworks || input.enabledNetworks.some(network => network === wanted)
     // Before /verify: used authorizations may no longer verify, but confirmed
     // local evidence can still be accounted. Listing and proof must match.
-    for (const r of input.candidates) {
-      const identity = paymentIdentity(payment, r)
-      const existing = await store.find(identity.authorization_key)
-      if (!existing) continue
+    const chosenIdentity = paymentIdentity(payment, chosen)
+    const existing = await store.find(chosenIdentity.authorization_key)
+    if (existing) {
       attempt = existing
-      if (existing.fingerprint !== identity.fingerprint || existing.binding.proof_hash !== identity.proof_hash || existing.binding.api_id !== input.apiId || existing.binding.seller !== address(input.seller)) {
+      if (existing.fingerprint !== chosenIdentity.fingerprint || existing.binding.proof_hash !== chosenIdentity.proof_hash || existing.binding.api_id !== input.apiId || existing.binding.seller !== address(input.seller)) {
         return { success: false, error: 'payment_binding_conflict', status: 409 }
       }
       if (existing.state !== 'PREPARED') return recoverSettlement(store, existing)
-      break
     }
-    const candidates = attempt ? [attempt.binding.requirements] : input.candidates
-    let verified: Requirements | undefined
-    for (const r of candidates) {
-      const identity = paymentIdentity(payment, r)
-      if (identity.authorization.to !== address(r.payTo) || identity.authorization.value !== r.amount) continue
-      let v: Awaited<ReturnType<Facilitator['verify']>>
-      try { v = await input.facilitator(r.network).verify(payment, r) }
-      catch { return { success: false, error: 'payment_verification_service_unavailable', status: 503 } }
-      if (v.isValid === true && v.payer && address(v.payer) === identity.authorization.from) { verified = r; break }
-    }
-    if (!verified) return { success: false, error: 'verification_failed', status: 402 }
+    // Nothing was submitted for this payment yet, so refusing it cannot lose funds.
+    if (!enabled) return { success: false, error: 'verification_failed', status: 402 }
+    const verified = attempt ? attempt.binding.requirements : chosen
+    const { authorization } = paymentIdentity(payment, verified)
+    if (authorization.to !== address(verified.payTo) || authorization.value !== verified.amount) return { success: false, error: 'verification_failed', status: 402 }
+    let v: Awaited<ReturnType<Facilitator['verify']>>
+    try { v = await input.facilitator(verified.network).verify(payment, verified) }
+    catch { return { success: false, error: 'payment_verification_service_unavailable', status: 503 } }
+    if (v.isValid !== true || !v.payer || address(v.payer) !== authorization.from) return { success: false, error: 'verification_failed', status: 402 }
     if (!attempt) {
       const identity = paymentIdentity(payment, verified)
       const sellerAtomic = BigInt(integer(input.sellerAtomic))

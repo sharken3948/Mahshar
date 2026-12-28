@@ -169,7 +169,8 @@ export function purchaseTransaction(row: Row, attempt: Row | null = null): Trans
   const amountUsdc = safeDecimal(row.amount_usdc)
   if (!purchaseId || !occurredAt || amountUsdc === null) return null
   const listing = joinedRow(row.api_listings)
-  const transaction = arcTransaction(attempt?.transaction_id) ?? arcTransaction(row.tx_hash)
+  const transaction = attempt?.network === 'eip155:8453' ? undefined
+    : arcTransaction(attempt?.transaction_id) ?? arcTransaction(row.tx_hash)
   const reference = referenceForPurchase(row, attempt)
   const httpStatus = Number(attempt?.delivery_http_status)
   return {
@@ -201,7 +202,8 @@ export function earningTransaction(row: Row, attempt: Row | null = null): Transa
   const seller = decimalMicros(sellerShareUsdc)!
   if (seller > gross) return null
   const listing = joinedRow(row.api_listings)
-  const transaction = arcTransaction(attempt?.transaction_id) ?? arcTransaction(row.tx_hash)
+  const transaction = attempt?.network === 'eip155:8453' ? undefined
+    : arcTransaction(attempt?.transaction_id) ?? arcTransaction(row.tx_hash)
   const reference = referenceForPurchase(row, attempt)
   return {
     id: `earning:${purchaseId}`,
@@ -339,7 +341,7 @@ export async function getWalletTransactions(
   let attempts = new Map<string, Row>()
   if (attemptIds.length > 0) {
     const attemptResult = await safeQuery<Row[]>(() => db.from('x402_settlement_attempts')
-      .select('id, state, transaction_id, settlement_identity, delivery_state, delivery_http_status')
+      .select('id, state, transaction_id, settlement_identity, delivery_state, delivery_http_status, network:binding->>network')
       .in('id', attemptIds).limit(TRANSACTION_MAX_LIMIT))
     if (attemptResult.error) degraded.add('settlement_details')
     else attempts = new Map((attemptResult.data ?? []).flatMap(row => {
