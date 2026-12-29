@@ -54,7 +54,7 @@ export default function LandingPage() {
               <span className={styles.heroAccent}>powered by</span>
               <span className={styles.heroAccent}>USDC.</span>
             </h1>
-            <p className={styles.heroDescription}>Mahshar is a live API marketplace where providers offer existing APIs and builders or autonomous agents discover and pay for calls with USDC. Agents can pay on Arc or Base.</p>
+            <p className={styles.heroDescription}>Mahshar is a live API marketplace where providers offer existing APIs and builders or autonomous agents discover and pay for calls with USDC. Agents can pay on Arc, Base or Polygon.</p>
             <div className={styles.heroActions}>
               <Link href="/seller" className={`${styles.heroButton} ${styles.sellerButton}`}>List Your API <ArrowIcon /></Link>
               <Link href="/buyer" className={`${styles.heroButton} ${styles.marketButton}`}>Buy in Marketplace <ArrowIcon /></Link>
@@ -116,7 +116,7 @@ function EcosystemCard() {
           <path d="M205 207 C262 207 256 151 330 132 C404 151 398 207 455 207" />
         </svg>
         <EcosystemItem title="AI Agents" copy={<>Find the tools<br />you need</>} icon={<AgentIcon />} />
-        <EcosystemItem title="USDC Payments" copy={<>Per-request access<br />on Arc or Base</>} icon={<WalletIcon />} />
+        <EcosystemItem title="USDC Payments" copy={<>Per-request access<br />on Arc, Base or Polygon</>} icon={<WalletIcon />} />
         <EcosystemItem title="API Providers" copy={<>Offer existing<br />API access</>} icon={<CodeIcon />} />
         <EcosystemItem title={<>Builders &amp;<br />Agents</>} copy={<>Discover APIs<br />when needed</>} icon={<GrowthIcon />} />
         <div className={styles.centralHub}>

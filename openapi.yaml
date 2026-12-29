@@ -4,7 +4,7 @@ info:
   version: 2.2.0
   description: |
     Public machine interface for discovering and purchasing proxied APIs with
-    Circle Gateway x402 v2 on Arc (eip155:5042) or Base (eip155:8453).
+    Circle Gateway x402 v2 on Arc (eip155:5042), Base (eip155:8453) or Polygon (eip155:137).
     Seller upstream URLs and credentials are never part of this contract.
     Listing-specific path/query/body declarations are returned by discovery;
     this static document defines their transport but does not generate one

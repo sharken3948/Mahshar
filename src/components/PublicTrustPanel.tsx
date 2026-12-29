@@ -19,7 +19,7 @@ export function PublicTrustPanel() {
           <div className={styles.signal}>
             <small>PRODUCTION NETWORK</small>
             <strong>Arc Mainnet</strong>
-            <span>Chain ID 5042. Agents can also pay on Base.</span>
+            <span>Chain ID 5042. Agents can also pay on Base or Polygon.</span>
           </div>
           <div className={styles.signal}>
             <small>OPEN IMPLEMENTATION</small>

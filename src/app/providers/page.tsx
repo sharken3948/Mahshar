@@ -46,8 +46,8 @@ const faqs = [
   ['What happens if my API repeatedly fails?', 'Marketplace health safeguards can deactivate a repeatedly failing listing. You remain responsible for upstream availability, quotas, capacity, and the effect of Mahshar traffic on your service.'],
   ['What happens to my upstream credentials?', 'Credentials are encrypted before database storage, omitted from public discovery and buyer-facing listing data, and not returned after storage. Mahshar decrypts them server-side only where analysis, verification, or proxy execution requires them.'],
   ['Can AI agents discover my API?', 'Eligible active listings can appear through Mahshar’s machine-readable agent discovery. The OpenAPI document describes how clients use Mahshar’s public machine interface.'],
-  ['What does the buyer pay with?', 'USDC through x402. Agents can pay on Arc or Base. The website buyer page pays on Arc.'],
-  ['Which network does Mahshar use?', 'Mahshar runs on Arc. Agents can also pay on Base. Your earnings are always paid on Arc.'],
+  ['What does the buyer pay with?', 'USDC through x402. Agents can pay on Arc, Base or Polygon. The website buyer page pays on Arc.'],
+  ['Which network does Mahshar use?', 'Mahshar runs on Arc. Agents can also pay on Base or Polygon. Your earnings are always paid on Arc.'],
   ['Can I continue serving customers outside Mahshar?', 'Yes. Mahshar does not replace or modify your existing direct customer integrations. It adds another access path whose traffic still uses your upstream service.'],
   ['How do I get started?', 'Open the Seller application, connect an EVM wallet, sign in, paste the endpoint, and follow the analysis, configuration, pricing, and publish flow.'],
 ] as const

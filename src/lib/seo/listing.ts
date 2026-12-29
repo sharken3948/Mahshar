@@ -108,7 +108,7 @@ export function toPublicSeoListing(row: Record<string, unknown>): PublicSeoListi
 export function listingMetadataDescription(listing: Pick<PublicSeoListing, 'name' | 'description'> & Partial<Pick<PublicSeoListing, 'pricePerCall'>>): string {
   const normalized = listing.description.replace(/\s+/g, ' ').trim()
   const base = normalized || `${listing.name} is available through the Mahshar AI API marketplace.`
-  const suffix = listing.pricePerCall === 0 ? ' Free API access through Mahshar.' : ' Pay per call with USDC via x402 on Arc or Base.'
+  const suffix = listing.pricePerCall === 0 ? ' Free API access through Mahshar.' : ' Pay per call with USDC via x402 on Arc, Base or Polygon.'
   const maximumBaseLength = 160 - suffix.length
   const shortened = base.length > maximumBaseLength
     ? `${base.slice(0, Math.max(0, maximumBaseLength - 1)).trimEnd()}…`

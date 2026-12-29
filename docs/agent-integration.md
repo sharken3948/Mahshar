@@ -23,19 +23,19 @@ GET never forwards a body. POST, PUT, and DELETE accept JSON bodies; DELETE may
 omit it. Buyer-supplied headers are intentionally not forwarded. Seller auth is
 injected server-side.
 
-## x402 v2 on Arc and Base
+## x402 v2 on Arc, Base and Polygon
 
 1. Send the exact intended request without `Payment-Signature`.
 2. Expect HTTP 402, body `{}`, and base64 JSON in `PAYMENT-REQUIRED`.
-3. Validate `x402Version=2`, `scheme=exact`, `network` is `eip155:5042` (Arc) or
-   `eip155:8453` (Base), that network's USDC asset, amount, payTo, timeout, and Gateway EIP-712 domain.
+3. Validate `x402Version=2`, `scheme=exact`, `network` is `eip155:5042` (Arc),
+   `eip155:8453` (Base) or `eip155:137` (Polygon), that network's USDC asset, amount, payTo, timeout, and Gateway EIP-712 domain.
 4. Sign `TransferWithAuthorization` with a unique bytes32 nonce and the installed
    Circle batching client's required validity window.
 5. Retry the byte-identical URL/body with the base64 x402 v2 payload in
    `Payment-Signature`.
 
 For Arc, `GatewayClient` requires `chain: 'arc'` and an explicit `rpcUrl`. For
-Base, use `chain: 'base'`. The facilitator path retains `arcPrivateMainnet` and the
+Base, use `chain: 'base'`. For Polygon, use `chain: 'polygon'`. The facilitator path retains `arcPrivateMainnet` and the
 `X-ARC-PRIVATE-MAINNET-ENABLED` behavior required by the installed SDK.
 
 Every accounted response carries base64 x402 v2 `PAYMENT-RESPONSE`, independently

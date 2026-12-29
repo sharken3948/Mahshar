@@ -147,10 +147,10 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({
       marketplace: 'Mahshar',
-      description: 'AI-powered API marketplace with USDC nanopayments via x402 on Arc or Base',
+      description: 'AI-powered API marketplace with USDC nanopayments via x402 on Arc, Base or Polygon',
       network: 'eip155:5042',
       networks: publicPaymentNetworks(),
-      network_note: 'Agents can pay on Arc (eip155:5042) or Base (eip155:8453). The top-level network, usdc_asset and payment_domain fields describe Arc, the default. Sellers are always paid on Arc.',
+      network_note: 'Agents can pay on Arc (eip155:5042), Base (eip155:8453) or Polygon (eip155:137). The top-level network, usdc_asset and payment_domain fields describe Arc, the default. Sellers are always paid on Arc.',
       payment_protocol: 'x402',
       payment_recipient: paymentRecipient,
       contract_version: '2.2',
@@ -187,7 +187,7 @@ export async function GET(request: NextRequest) {
         validAfter: 'Unix timestamp (seconds) before which the authorization is not valid. Recommended: Math.floor(Date.now() / 1000) - 600 to allow 10 minutes of clock-skew grace.',
         validBefore: 'Unix timestamp (seconds) after which the authorization expires. Recommended: Math.floor(Date.now() / 1000) + 604900 (~7 days). Must be passed as BigInt in the EIP-712 message.',
       },
-      how_to_pay: 'Use the selected listing\'s proxy_url, proxy_style, request.outer_method, and request body contract. Probe without Payment-Signature; decode the base64 x402 v2 PAYMENT-REQUIRED header and choose the entry for eip155:5042 (Arc) or eip155:8453 (Base). Sign TransferWithAuthorization using the advertised amount, payTo, asset and EIP-712 domain. Retry the byte-identical URL/body with Payment-Signature. A settled response includes standard PAYMENT-RESPONSE metadata plus payment, delivery_state, attemptId, and purchase_access_token in the JSON wrapper.',
+      how_to_pay: 'Use the selected listing\'s proxy_url, proxy_style, request.outer_method, and request body contract. Probe without Payment-Signature; decode the base64 x402 v2 PAYMENT-REQUIRED header and choose the entry for eip155:5042 (Arc), eip155:8453 (Base) or eip155:137 (Polygon). Sign TransferWithAuthorization using the advertised amount, payTo, asset and EIP-712 domain. Retry the byte-identical URL/body with Payment-Signature. A settled response includes standard PAYMENT-RESPONSE metadata plus payment, delivery_state, attemptId, and purchase_access_token in the JSON wrapper.',
       payment_signature_schema: {
         note: 'Construct this object, JSON.stringify it, base64-encode the result, and send as the Payment-Signature request header.',
         shape: {
@@ -215,7 +215,7 @@ export async function GET(request: NextRequest) {
       settlement_response: {
         header: 'PAYMENT-RESPONSE',
         encoding: 'base64 JSON',
-        schema: { success: true, payer: '<verified payer>', transaction: '<Circle settlement identity or empty string>', network: '<the network you paid on, eip155:5042 or eip155:8453>', amount: '<atomic USDC>' },
+        schema: { success: true, payer: '<verified payer>', transaction: '<Circle settlement identity or empty string>', network: '<the network you paid on, eip155:5042, eip155:8453 or eip155:137>', amount: '<atomic USDC>' },
       },
       recovery: {
         delivery_states: ['NOT_STARTED', 'IN_PROGRESS', 'SUCCEEDED', 'FAILED_RETRYABLE', 'FAILED_FINAL', 'UNKNOWN'],
