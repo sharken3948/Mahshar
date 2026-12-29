@@ -97,7 +97,7 @@ function ApiRow({ api, avgLatency, calling, paymentStep, onUse, purchased, onVie
         <div className={styles.apiMetrics}>
           <span className={styles.methodBadge}>{api.method ?? 'GET'}</span><span className={styles.contextBadge}>x402</span><span className={styles.contextBadge}>USDC</span><span className={styles.contextBadge}>Arc</span>
           <span className={styles.metric}><span className={styles.metricLabel}>Latency</span><span className={`${styles.metricValue} ${avgLatency == null ? styles.metricUnknown : ''}`}>{avgLatency != null ? `${avgLatency}ms` : 'Unknown'}</span></span>
-          <span className={styles.metric}><span className={styles.metricLabel}>AI Score</span><span className={`${styles.metricValue} ${api.score == null ? styles.metricUnknown : ''}`}>{api.score != null ? `${api.score}/10` : '—'}</span></span>
+          <span className={styles.metric}><span className={styles.metricLabel}>AI Score</span><span className={`${styles.metricValue} ${api.score == null ? styles.metricUnknown : ''}`}>{api.score != null ? `${api.score}/10` : '-'}</span></span>
         </div>
       </div>
       <div className={styles.apiSide}><p className={styles.price}>${api.price_per_call}<small>USDC / call</small></p>{purchased ? (
@@ -611,7 +611,7 @@ export default function BuyerPage() {
 
   const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? 'https://mahshar.xyz'
   const viewCodeSnippet = viewApiModal ? buildViewCodeSnippet(viewApiModal.apiId, appUrl, viewApiModal.method) : ''
-  const walletUsdcDisplay = walletUsdcRaw === undefined ? '—' : formatUnits(walletUsdcRaw, 6)
+  const walletUsdcDisplay = walletUsdcRaw === undefined ? '-' : formatUnits(walletUsdcRaw, 6)
 
   return (
     <>
@@ -629,7 +629,7 @@ export default function BuyerPage() {
 
       <section className={styles.paymentBalances} aria-label="Purchase balances">
         <div><span>Arc Wallet USDC</span><strong>{walletUsdcDisplay} USDC</strong><small>{walletUsdcStatus === 'stale' ? 'Last known balance · refreshing' : walletUsdcStatus === 'unknown' ? walletUsdcLoading ? 'Checking balance…' : 'Balance temporarily unavailable' : 'Available in your connected wallet'}</small></div>
-        <div><span>Mahshar Balance</span><strong>{gatewayAvailable ?? '—'} USDC</strong><small>{gatewayBalanceUnavailable ? 'Balance unavailable' : 'Used for paid API calls'}</small></div>
+        <div><span>Mahshar Balance</span><strong>{gatewayAvailable ?? '-'} USDC</strong><small>{gatewayBalanceUnavailable ? 'Balance unavailable' : 'Used for paid API calls'}</small></div>
         <p>Mahshar x402 purchases use your Circle Gateway balance, not wallet USDC. <Link href="/dashboard/wallet#deposit">Fund Mahshar Balance</Link></p>
       </section>
 
@@ -666,7 +666,7 @@ export default function BuyerPage() {
                   className={styles.codeArea}
                   spellCheck={false}
                 /></label>}
-                <div className="rounded-lg bg-[#F4F8FD] p-3 text-xs text-[#33445D]"><strong>Will be sent</strong><pre className="mt-2 whitespace-pre-wrap break-all">{(() => { try { return `${requestModal.method} ${buildBuyerRequestSuffix(requestModal.pathParameters, requestModal.queryParameters, { path: requestPathValues, query: requestQueryValues }) || '(fixed endpoint)'}${requestModal.method !== 'GET' && requestBodyText.trim() ? `\n${requestBodyText}` : ''}` } catch { return `${requestModal.method} — complete required inputs to preview` } })()}</pre></div>
+                <div className="rounded-lg bg-[#F4F8FD] p-3 text-xs text-[#33445D]"><strong>Will be sent</strong><pre className="mt-2 whitespace-pre-wrap break-all">{(() => { try { return `${requestModal.method} ${buildBuyerRequestSuffix(requestModal.pathParameters, requestModal.queryParameters, { path: requestPathValues, query: requestQueryValues }) || '(fixed endpoint)'}${requestModal.method !== 'GET' && requestBodyText.trim() ? `\n${requestBodyText}` : ''}` } catch { return `${requestModal.method}: complete required inputs to preview` } })()}</pre></div>
                 <div className={styles.modalMeta}>
                   <div>
                     {requestBodyError && (

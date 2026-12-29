@@ -47,7 +47,7 @@ export function apiListingCanonicalUrl(listing: Pick<PublicSeoListing, 'id' | 'n
 
 export function listingMetadataTitle(listing: Pick<PublicSeoListing, 'name'> & Partial<Pick<PublicSeoListing, 'pricePerCall'>>): string {
   const suffix = /\bapi$/i.test(listing.name) ? '' : ' API'
-  return `${listing.name}${suffix} — ${listing.pricePerCall === 0 ? 'Free API Access' : 'Pay per Call with USDC'} | Mahshar`
+  return `${listing.name}${suffix} - ${listing.pricePerCall === 0 ? 'Free API Access' : 'Pay per Call with USDC'} | Mahshar`
 }
 
 export function listingRouteDecision(

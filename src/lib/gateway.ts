@@ -61,7 +61,7 @@ export function build402Response(sellerPriceUsd: number, resourceUrl = '/api/pro
     x402Version: 2,
     resource: {
       url: resourceUrl,
-      description: `API call — $${buyerPrice} USDC (incl. 10% platform fee)`,
+      description: `API call: $${buyerPrice} USDC (incl. 10% platform fee)`,
       mimeType: 'application/json',
     },
     accepts,

@@ -1,4 +1,4 @@
-# Mahshar — Arc Mainnet Release
+# Mahshar: Arc Mainnet Release
 
 Mahshar's Arc Mainnet release introduces:
 

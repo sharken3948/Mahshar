@@ -47,7 +47,7 @@ export function ProductPreferencesProvider({ children }: { children: React.React
   const formatUsdc = useCallback((value: string | number | bigint, atomic = false) => {
     const decimal = typeof value === 'bigint' ? (atomic ? formatUnits(value, 6) : value.toString()) : String(value)
     const numeric = Number(decimal)
-    return Number.isFinite(numeric) ? numeric.toFixed(preferences.usdcDecimals) : '—'
+    return Number.isFinite(numeric) ? numeric.toFixed(preferences.usdcDecimals) : '-'
   }, [preferences.usdcDecimals])
   const value = useMemo(() => ({ preferences, updatePreferences, setNotification, formatUsdc }), [preferences, updatePreferences, setNotification, formatUsdc])
   return <Context.Provider value={value}>{children}</Context.Provider>

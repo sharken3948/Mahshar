@@ -182,7 +182,7 @@ export async function GET(request: NextRequest) {
       usdc_asset: '0x3600000000000000000000000000000000000000',
       amount_decimals: 6,
       amount_note: 'The `amount` field in the 402 PAYMENT-REQUIRED response is in micro-USDC (6 decimal places, matching the USDC token contract). Example: "1100000" = $1.10 USDC. The buyer-facing amount already includes a 10% platform fee on top of the listed price_per_call_usdc. Pass it as BigInt when constructing the EIP-712 message value field.',
-      nonce_format: 'bytes32 — 32 cryptographically random bytes, hex-encoded with a 0x prefix. Generate with: crypto.getRandomValues(new Uint8Array(32)) then hex-encode. Each payment must use a unique nonce; reuse will cause settlement failure.',
+      nonce_format: 'bytes32: 32 cryptographically random bytes, hex-encoded with a 0x prefix. Generate with: crypto.getRandomValues(new Uint8Array(32)) then hex-encode. Each payment must use a unique nonce; reuse will cause settlement failure.',
       validity_window: {
         validAfter: 'Unix timestamp (seconds) before which the authorization is not valid. Recommended: Math.floor(Date.now() / 1000) - 600 to allow 10 minutes of clock-skew grace.',
         validBefore: 'Unix timestamp (seconds) after which the authorization expires. Recommended: Math.floor(Date.now() / 1000) + 604900 (~7 days). Must be passed as BigInt in the EIP-712 message.',
@@ -194,9 +194,9 @@ export async function GET(request: NextRequest) {
           x402Version: 2,
           payload: {
             authorization: {
-              from: '<buyer wallet address — 0x-prefixed checksummed address>',
+              from: '<buyer wallet address, 0x-prefixed checksummed address>',
               to: '<payTo from your chosen accepts entry>',
-              value: '<amount from your chosen accepts entry as a decimal string — micro-USDC, 6-decimal integer>',
+              value: '<amount from your chosen accepts entry as a decimal string, micro-USDC, 6-decimal integer>',
               validAfter: '<Unix timestamp as decimal string, e.g. "1234567890">',
               validBefore: '<Unix timestamp as decimal string, e.g. "1235172790">',
               nonce: '<bytes32 hex string with 0x prefix>',
@@ -239,7 +239,7 @@ export async function GET(request: NextRequest) {
         next_offset: apis.length === requestedLimit ? requestedOffset + requestedLimit : null,
       },
       error_responses: {
-        '402_no_payment': 'No Payment-Signature header was sent — the PAYMENT-REQUIRED response header contains base64-encoded payment instructions. This 402 has an empty JSON body {}.',
+        '402_no_payment': 'No Payment-Signature header was sent. The PAYMENT-REQUIRED response header contains base64-encoded payment instructions. This 402 has an empty JSON body {}.',
         '402_payment_failed': 'Payment verification failed before settlement. Use the machine-readable error field.',
         '409_delivery': 'Payment may already be accounted. Inspect delivery_state and retryable; never authorize a second payment for the same attempt.',
         '429': 'Rate limit exceeded. Honor Retry-After and retry_after_seconds.',

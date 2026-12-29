@@ -1,4 +1,4 @@
-# Provider authentication — Production status
+# Provider authentication: Production status
 
 Production supports the original public/API-key/Bearer/query modes and P1 HTTP Basic, custom API-key headers, controlled Authorization schemes and multiple encrypted credentials. P2 OAuth Client Credentials is deployed for operator-approved profiles. A real Production Bitbucket Client Credentials exchange and read-only resource request succeeded for a private, inactive test listing. Authorization Code + PKCE is implemented but disabled in Production. This status reflects the approved Production source at `95a42fcb7dd47af164f9fe0e37bec004e50bbc75` and verified provider testing; it does not certify every provider or a paid OAuth purchase.
 

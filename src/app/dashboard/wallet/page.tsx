@@ -63,17 +63,17 @@ export default function WalletDashboardPage() {
           <div className={`${styles.walletSummary} mb-8 grid min-w-0 gap-5 lg:grid-cols-3`}>
             <section className={`${styles.card} ${styles.walletSummaryCard}`}>
               <p className="text-sm font-semibold text-[#2775CA]">Arc USDC Balance</p>
-              <div className={styles.balanceValue}>{walletUsdcRaw != null ? formatUsdc(walletUsdcRaw, true) : '—'} <UsdcUnit /></div>
+              <div className={styles.balanceValue}>{walletUsdcRaw != null ? formatUsdc(walletUsdcRaw, true) : '-'} <UsdcUnit /></div>
               <p className="text-xs text-slate-500">{walletUsdcStatus === 'stale' ? 'Last known balance · refreshing in the background.' : walletUsdcStatus === 'unknown' ? walletUsdcLoading ? 'Checking balance…' : 'Balance temporarily unavailable.' : 'Held in your own wallet on Arc.'}</p>
             </section>
             <section className={`${styles.card} ${styles.walletSummaryCard}`}>
               <p className="text-sm font-semibold text-[#B6536C]">Mahshar Balance</p>
-              <div className={styles.balanceValue}>{gatewayStats ? formatUsdc(gatewayStats.gatewayAvailable) : '—'} <UsdcUnit /></div>
+              <div className={styles.balanceValue}>{gatewayStats ? formatUsdc(gatewayStats.gatewayAvailable) : '-'} <UsdcUnit /></div>
               <p className="text-xs text-slate-500">Your available Gateway balance for paid APIs.</p>
             </section>
             <section className={`${styles.card} ${styles.walletSummaryCard}`}>
               <p className="text-sm font-semibold text-slate-600">Pending withdrawal</p>
-              <div className={styles.balanceValue}>{withdrawingRaw != null ? formatUsdc(withdrawingRaw, true) : '—'} <UsdcUnit /></div>
+              <div className={styles.balanceValue}>{withdrawingRaw != null ? formatUsdc(withdrawingRaw, true) : '-'} <UsdcUnit /></div>
               <p className="text-xs text-slate-500">USDC in the trustless withdrawal path.</p>
             </section>
           </div>
@@ -85,7 +85,7 @@ export default function WalletDashboardPage() {
               <>
                 <div className={styles.directDepositRoute} aria-label="Direct Arc deposit route"><span>Arc Mainnet Wallet</span><i aria-hidden="true">→</i><span>Mahshar Balance</span></div>
                 <p className={styles.directDepositCopy}>Deposit USDC already held in your Arc wallet into your Mahshar Balance.</p>
-                <div className={styles.availableArcBalance}><span>{walletUsdcStatus === 'stale' ? 'Last known Arc balance' : 'Available in Arc wallet'}</span><strong>{walletUsdcRaw != null ? formatUsdc(walletUsdcRaw, true) : '—'} <UsdcUnit /></strong></div>
+                <div className={styles.availableArcBalance}><span>{walletUsdcStatus === 'stale' ? 'Last known Arc balance' : 'Available in Arc wallet'}</span><strong>{walletUsdcRaw != null ? formatUsdc(walletUsdcRaw, true) : '-'} <UsdcUnit /></strong></div>
                 {walletUsdcStatus === 'unknown' && <p className="text-xs text-slate-500 mb-2">{walletUsdcLoading ? 'Checking Arc wallet balance…' : 'Balance temporarily unavailable. Mahshar is retrying automatically.'}</p>}
                 {walletUsdcStatus === 'stale' && <p className="text-xs text-slate-500 mb-2">Refreshing before deposits are enabled.</p>}
                 <div className="flex gap-2 items-center">

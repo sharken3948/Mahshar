@@ -95,7 +95,7 @@ export default function SolanaDashboardPage() {
         <section className={dashboardStyles.card}>
           <DashboardCardHeader title="SPL USDC" subtitle="Available balance on Solana." icon="wallet" tone="purple" />
           <p className={styles.label}>Solana USDC balance</p>
-          <div className={styles.balanceValue}>{!solanaConnected || !connectedAddress ? '—' : solanaBalance.isLoading ? 'Loading…' : <>{solanaBalance.usdcBalance} <UsdcUnit /></>}</div>
+          <div className={styles.balanceValue}>{!solanaConnected || !connectedAddress ? '-' : solanaBalance.isLoading ? 'Loading…' : <>{solanaBalance.usdcBalance} <UsdcUnit /></>}</div>
           <p className={styles.copy}>{solanaConnected && connectedAddress ? 'Native USDC available to the official Circle Solana adapter.' : 'Connect a Solana wallet to retrieve its supported SPL USDC balance.'}</p>
           {solanaBalance.error && <p className={styles.error}>RPC error: {solanaBalance.error}</p>}
         </section>

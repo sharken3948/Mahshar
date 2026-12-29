@@ -123,9 +123,10 @@ test('the envelope route challenge is unchanged', async () => {
 })
 
 // Header bytes recorded from main at 8cabdf1, before a second network existed.
-const ARC_ONLY_HEADERS_SHA256 = 'abe61639a1fc67d747f2beb2989400def8e7c2e0442a2e376a79a543d009d152'
+// Both hashes were re-recorded when the description became "API call: $"; nothing else in the header changed.
+const ARC_ONLY_HEADERS_SHA256 = '75d92f75427278cfdbbc028b989cba6ebda245c508e158d8e3e5c9beee6c45c5'
 // Header bytes recorded from main at 1f95abc, before Polygon existed.
-const ARC_BASE_HEADERS_SHA256 = 'dd178615213379aefa4419a5cc4a637539f6f84dbc77e328a331c40aa1b1d238'
+const ARC_BASE_HEADERS_SHA256 = 'a8fab6471f28ad3147514eaa5af31387dc70e0c2f8023997e6f120b7ba2c0d60'
 function headers(resource = 'https://mahshar.xyz/api/proxy/x') {
   return [0.001, 0.1, 1.234567].flatMap(price => [undefined, bazaarExtension(get)]
     .map(extension => build402Response(price, resource, extension).headers.get('payment-required')!))
@@ -187,9 +188,9 @@ test('the 402 header stays within the limit for one, two and three networks', ()
   const nearLimit = bazaarExtension({ ...get, query_parameters: Array.from({ length: 8 }, (_, i) => ({ name: `p${i}`, description: 'x'.repeat(i ? 500 : 300) })) })
   try {
     for (const [value, count, bytes, keepsLargeSchema] of [
-      ['eip155:5042', 1, 2844, true],
-      ['eip155:5042,eip155:8453', 2, 3256, true],
-      ['eip155:5042,eip155:8453,eip155:137', 3, 3672, false],
+      ['eip155:5042', 1, 2840, true],
+      ['eip155:5042,eip155:8453', 2, 3252, true],
+      ['eip155:5042,eip155:8453,eip155:137', 3, 3668, false],
     ] as const) {
       process.env.PAYMENT_NETWORKS = value
       const response = build402Response(0.001, url, extension)

@@ -2,7 +2,7 @@
 
 Start at `GET https://mahshar.xyz/api/agent/discover`. The response links
 `https://mahshar.xyz/api/openapi`; no source-code knowledge or browser is
-required. Never derive or guess a seller endpoint—the public interface does not
+required. Never derive or guess a seller endpoint: the public interface does not
 expose it.
 
 Use the discovery `limit` (1–100) and `offset` parameters and follow

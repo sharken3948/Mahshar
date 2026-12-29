@@ -1,4 +1,4 @@
-# P2 OAuth on deployed P1 — readiness review, 2026-10-23
+# P2 OAuth on deployed P1: readiness review, 2026-10-23
 
 > Historical pre-release assessment. Since this review, P2 Client Credentials was deployed and a real Production Bitbucket token exchange plus read-only API request succeeded for an inactive private test listing. PKCE remains disabled in Production. See [current provider authentication status](provider-authentication.md). The NO-GO verdict below applies only to the original review date.
 
@@ -62,8 +62,8 @@ A future release still requires explicit approval, live migration-history/schema
 
 See `provider-oauth-testing.md` and `provider-oauth-test-profiles.json` for exact application setup, scopes, URLs, credential formats and approval-gated tests.
 
-- **BLOCKED — Bitbucket real Client Credentials:** legitimate dedicated workspace/consumer Key+Secret, test repository and approval to acquire test tokens are not supplied. Recommend Free workspace, Repositories: Read only, `client_secret_basic`, read-only repository endpoint.
-- **BLOCKED — GitLab real PKCE:** registered non-confidential app Application ID with `read_user`, stable approved isolated HTTPS origin/exact per-listing callbacks, distinct legitimate test identities and explicit consent approval are not supplied. Real consent, rotating refresh, provider revocation and cross-account resource identity remain unverified.
+- **BLOCKED, Bitbucket real Client Credentials:** legitimate dedicated workspace/consumer Key+Secret, test repository and approval to acquire test tokens are not supplied. Recommend Free workspace, Repositories: Read only, `client_secret_basic`, read-only repository endpoint.
+- **BLOCKED, GitLab real PKCE:** registered non-confidential app Application ID with `read_user`, stable approved isolated HTTPS origin/exact per-listing callbacks, distinct legitimate test identities and explicit consent approval are not supplied. Real consent, rotating refresh, provider revocation and cross-account resource identity remain unverified.
 - **Operational prerequisite:** decide and document expired-state retention/pruning and former-provider revocation handling before rollout. Expired state is unusable but no scheduled cleanup is installed. Remote revocation is best effort; local disconnect remains effective.
 - Supported provider contract: Bearer only, numeric lifetime 61 seconds–31 days, bounded 32 KiB response; fixed HTTPS endpoints/resource origins/scopes. No audience/resource extension, client assertion, mTLS, DPoP or non-query callback. Templates are documented candidates, not live provider certification. No new configuration is installed in Production.
 

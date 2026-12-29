@@ -34,7 +34,7 @@ Meaningful initial benefits and overhead:
 
 Public listing caches/CDN TTLs and uncalibrated mutation/Onramp gates were removed. Current listing state and prices are read fresh; existing sitemap revalidation remains unchanged. No financial state, signature, authorization, withdrawal, settlement, nonce or recovery logic changes.
 
-## Gate 1 — Real encrypted backup and isolated restore
+## Gate 1: Real encrypted backup and isolated restore
 
 Use an existing owner-approved backup if its database binding, snapshot scope, encryption and successful isolated restore are verified. Otherwise obtain a bounded logical export in the release window. Check the current server/client versions and source role permissions first. Use direct or session-mode connectivity, not transaction pooling. Do not assume an account management token is a database connection, and do not reset credentials to make the procedure work.
 
@@ -61,7 +61,7 @@ Verify application tables/data, migration ledger (52 versions), function definit
 
 The local `recovery-rehearsal.py` tests encryption/decryption, corruption rejection, full application data/metadata restoration, the 52-version ledger, migration/index sequence and cleanup preservation using synthetic data on plain PostgreSQL. Its temporary keyring is destroyed; only non-sensitive test results are retained. It is **not** proof that a real Supabase Production archive, managed schemas, provider settings or keys are recoverable.
 
-## Gate 2 — Database release, before any Production Git push/deployment
+## Gate 2: Database release, before any Production Git push/deployment
 
 1. Verify baseline deployment/rollback ID, correct Supabase project and backup receipt. Confirm connection, I/O, disk/temp-space and quota headroom for the backup and concurrent index; no paid quota increase is assumed. Run read-only `scripts/infrastructure/migration-preflight.sql` through the secure verified database connection. Require `ready_to_apply=true`: exact 52 historical versions, no unexpected/missing versions, no partial new objects/index. A missing ledger, unexpected version or conflicting object is a STOP; never repair/replay history automatically.
 2. Use the approved migration runner's dry run to require **only** the new migration. For a linked approved Supabase CLI context, this is `supabase db push --linked --dry-run`; if it proposes any historical migration, stop. After explicit approval, the corresponding migration command is `supabase db push --linked`, recording only the new version. Confirm the selected runner's transaction handling; the new migration is transactional. Do not use `--include-all` or migration-history repair as a shortcut. If the existing project uses another runner, verify its equivalent single-migration/ledger behavior before approval.
@@ -70,7 +70,7 @@ The local `recovery-rehearsal.py` tests encryption/decryption, corruption reject
 
 The old application remains compatible between these steps: the schema is additive. A migration lock/statement timeout aborts; reschedule, do not expand timeouts or retry indefinitely. If database preparation succeeds but deployment is postponed, leave the harmless operational additions dormant.
 
-## Gate 3 — Publish/deploy and verify
+## Gate 3: Publish/deploy and verify
 
 After separate approval, publish exactly the reviewed manifest from the canonical base, with no Canary history/files, old remediation patches, `WORKLOG.md`, `.next`, test credentials/font fixtures or `NODE_OPTIONS` in deployment configuration. Record the actual release commit and deployment ID; pre-commit integrity checks require canonical HEAD/empty index, so after an approved commit verify its parent/base and manifest hashes instead of pretending HEAD is still the baseline. Verify Git integration routing before a push that might auto-deploy.
 

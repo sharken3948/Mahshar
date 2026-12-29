@@ -589,7 +589,7 @@ function PreviewModal({ form, onClose }: { form: FormState; onClose: () => void 
     <div className={styles.previewModalBody}>
       <div className={styles.previewBadges}><span>{form.category}</span><span>{form.method}</span><span>{authLabel(form.auth_type)}</span></div>
       <p>{form.description || 'Add a description to help buyers understand this API.'}</p>
-      <div><small>Listed base price</small><strong>{form.price_per_call || '—'} USDC</strong></div>
+      <div><small>Listed base price</small><strong>{form.price_per_call || '-'} USDC</strong></div>
       <footer><span>Seller</span><code>{form.seller_wallet ? `${form.seller_wallet.slice(0, 6)}…${form.seller_wallet.slice(-4)}` : 'Not connected'}</code></footer>
     </div>
   </section></div>

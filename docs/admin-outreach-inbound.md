@@ -21,7 +21,7 @@ The endpoint is inactive until the server-only `OUTREACH_INBOUND_WEBHOOK_SECRET`
 }
 ```
 
-The bridge must run inside the trusted mailbox path—for example, a Cloudflare Email Worker attached to the existing Email Routing rule, or a controlled bridge at the current forwarding mailbox. It must derive fields from the received message, strip quoted history/signatures where practical, omit attachments and raw MIME, and never accept browser-submitted values. The application rejects requests without the shared secret, payloads over 64 KiB, recipients other than `support@mahshar.xyz`, malformed addresses/identifiers, empty text, and excessive references.
+The bridge must run inside the trusted mailbox path, for example, a Cloudflare Email Worker attached to the existing Email Routing rule, or a controlled bridge at the current forwarding mailbox. It must derive fields from the received message, strip quoted history/signatures where practical, omit attachments and raw MIME, and never accept browser-submitted values. The application rejects requests without the shared secret, payloads over 64 KiB, recipients other than `support@mahshar.xyz`, malformed addresses/identifiers, empty text, and excessive references.
 
 No bridge is created or activated by the code migration. A minimal production setup is:
 

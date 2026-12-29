@@ -770,7 +770,7 @@ function useDashboardWorkspaceState() {
       const msg = walletChainErrorMessage(err, 'Arc')
       setWithdrawError(
         /signature|signer|isvalidsignature|1271/i.test(msg)
-          ? 'Signature validation failed — try the trustless withdrawal (7 days) instead.'
+          ? 'Signature validation failed. Try the trustless withdrawal (7 days) instead.'
           : msg,
       )
     } finally {

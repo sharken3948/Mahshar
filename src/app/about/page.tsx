@@ -133,7 +133,7 @@ export default function AboutPage() {
 
         <section className={styles.section}>
           <div className={styles.container}>
-            <SectionIntro eyebrow="CLEAR BOUNDARIES" title="What Mahshar does — and what it does not do." copy="A useful marketplace should make its role legible. Mahshar coordinates discovery, payment-aware access, and marketplace accounting while the provider remains responsible for the upstream service." />
+            <SectionIntro eyebrow="CLEAR BOUNDARIES" title="What Mahshar does, and what it does not do." copy="A useful marketplace should make its role legible. Mahshar coordinates discovery, payment-aware access, and marketplace accounting while the provider remains responsible for the upstream service." />
             <div className={styles.boundaryGrid}>
               <BoundaryPanel title="Mahshar provides" tone="positive" items={['Public discovery and API metadata', 'Provider-set pay-per-call pricing', 'An x402 payment flow in USDC', 'Payment-aware proxy execution', 'Server-side credential injection where configured', 'Purchase-scoped result access', 'Seller call and earnings interfaces']} />
               <BoundaryPanel title="Mahshar does not" tone="neutral" items={['Include stored seller credentials in public discovery or buyer-facing listing data', 'Require public visitors to connect a wallet', 'Own the provider’s upstream API', 'Silently rewrite the provider’s backend', 'Promise an upstream endpoint’s availability or quality']} />
@@ -153,7 +153,7 @@ export default function AboutPage() {
           <div className={styles.container}>
             <div className={styles.finalCta}>
               <p className={styles.eyebrowLight}>THE API ECONOMY IS BECOMING CALLABLE</p>
-              <h2>Find the next capability—or make yours available.</h2>
+              <h2>Find the next capability, or make yours available.</h2>
               <div className={styles.actions}><Link href="/marketplace" className={styles.lightButton}>Explore APIs <ArrowIcon /></Link><Link href="/seller" className={styles.ghostButton}>List Your API <ArrowIcon /></Link></div>
             </div>
           </div>

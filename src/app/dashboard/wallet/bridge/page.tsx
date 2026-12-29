@@ -184,7 +184,7 @@ export default function BridgeDashboardPage() {
           </div>
           <div className={styles.field}>
             <label><span className={styles.stepNumber}>3</span>Destination</label>
-            <div className={styles.destination}><ChainIcon chain="Arc" /><div><strong>Arc Mainnet</strong></div><code title={address}>{address ? shortAddress(address) : '—'}</code></div>
+            <div className={styles.destination}><ChainIcon chain="Arc" /><div><strong>Arc Mainnet</strong></div><code title={address}>{address ? shortAddress(address) : '-'}</code></div>
             <p className={styles.muted}>The bridge is complete when USDC reaches this Arc wallet. Depositing to Mahshar Balance is a separate optional action.</p>
           </div>
           <button type="button" className={styles.textButton} disabled={!canBridge || estimating} onClick={() => void requestEstimate()}>{estimating ? 'Getting Circle estimate…' : 'Get Circle estimate ↻'}</button>{quoteError && <p className={styles.error} role="alert">{quoteError}</p>}<p className={styles.muted}>Circle estimates dynamic CCTP and forwarding fees plus source-chain gas reserves. Estimates may change before execution and do not sign or submit a transaction.</p>
@@ -195,10 +195,10 @@ export default function BridgeDashboardPage() {
           </section>
           <section className={card}><PanelHeader tone="pink"><h2>Route Summary</h2></PanelHeader><dl className={styles.details}>
             <div><dt>Route</dt><dd>{selected?.name ?? 'Source chain'} → Arc Mainnet</dd></div>
-            <div><dt>You send</dt><dd>{amount && !validationIssue ? `${amount} USDC` : '—'}</dd></div>
-            <div><dt>Recipient</dt><dd><code title={address}>{address ? shortAddress(address) : '—'}</code></dd></div>
+            <div><dt>You send</dt><dd>{amount && !validationIssue ? `${amount} USDC` : '-'}</dd></div>
+            <div><dt>Recipient</dt><dd><code title={address}>{address ? shortAddress(address) : '-'}</code></dd></div>
             <div><dt>Transfer mode</dt><dd>CCTP v2 · FAST</dd></div>
-            <div><dt>Delivery</dt><dd>{selectedRoute?.useForwarder ? 'Circle Forwarding Service' : selectedRoute ? 'Destination wallet mint' : '—'}</dd></div>
+            <div><dt>Delivery</dt><dd>{selectedRoute?.useForwarder ? 'Circle Forwarding Service' : selectedRoute ? 'Destination wallet mint' : '-'}</dd></div>
             <div><dt>Route status</dt><dd>{selectedRoute ? 'Supported by Circle Bridge Kit' : 'Checking route support…'}</dd></div>
             {estimateDetails?.providerFee && <div><dt>CCTP/provider fee</dt><dd>{estimateDetails.providerFee}</dd></div>}
             {estimateDetails?.forwardingFee && <div><dt>Forwarding fee</dt><dd>{estimateDetails.forwardingFee}</dd></div>}

@@ -1,4 +1,4 @@
-# P2 isolated provider test preparation — 2026-10-23
+# P2 isolated provider test preparation, 2026-10-23
 
 > Historical pre-release test plan. Production now has an approved Client Credentials profile, and the private Bitbucket read-only OAuth test succeeded. The test listing remains inactive; no paid OAuth purchase is claimed. PKCE remains disabled. See [current provider authentication status](provider-authentication.md).
 

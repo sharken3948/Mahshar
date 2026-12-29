@@ -82,10 +82,10 @@ export function TransactionHistoryContent({ history, loading, error, filter, sel
       </header>
 
       <div className={styles.summaryGrid}>
-        <SummaryCard label="Records shown" value={history ? String(history.summary.visibleCount) : '—'} note="Current page" />
-        <SummaryCard label="Spent shown" value={history?.summary.visibleSpentUsdc != null ? `${history.summary.visibleSpentUsdc} USDC` : '—'} note="Purchases on this page" />
-        <SummaryCard label="Earned shown" value={history?.summary.visibleEarnedUsdc != null ? `${history.summary.visibleEarnedUsdc} USDC` : '—'} note="Accounted seller share on this page" />
-        <SummaryCard label="Last activity" value={history ? lastActivityLabel(history.summary) : '—'} note="Newest visible record" />
+        <SummaryCard label="Records shown" value={history ? String(history.summary.visibleCount) : '-'} note="Current page" />
+        <SummaryCard label="Spent shown" value={history?.summary.visibleSpentUsdc != null ? `${history.summary.visibleSpentUsdc} USDC` : '-'} note="Purchases on this page" />
+        <SummaryCard label="Earned shown" value={history?.summary.visibleEarnedUsdc != null ? `${history.summary.visibleEarnedUsdc} USDC` : '-'} note="Accounted seller share on this page" />
+        <SummaryCard label="Last activity" value={history ? lastActivityLabel(history.summary) : '-'} note="Newest visible record" />
       </div>
 
       <section className={styles.historyCard}>
@@ -110,7 +110,7 @@ export function TransactionHistoryContent({ history, loading, error, filter, sel
                 <th scope="row"><strong>{record.apiName ?? record.title}</strong><small>{record.role === 'buyer' ? 'Buyer activity' : 'Seller activity'}</small></th>
                 <td className={amountClass(record)}>{signedAmount(record)}</td>
                 <td><span className={styles.statusBadge}>{record.paymentStatus ?? record.status}</span></td>
-                <td>{record.deliveryStatus ? <span className={record.deliveryStatus === 'Failed' ? styles.failedBadge : styles.statusBadge}>{record.deliveryStatus}</span> : <span className={styles.muted}>—</span>}</td>
+                <td>{record.deliveryStatus ? <span className={record.deliveryStatus === 'Failed' ? styles.failedBadge : styles.statusBadge}>{record.deliveryStatus}</span> : <span className={styles.muted}>-</span>}</td>
                 <td><time dateTime={record.occurredAt}>{formatDate(record.occurredAt, true)}</time></td>
                 <td><button type="button" className={styles.viewButton} onClick={() => onSelect(record)}>View</button></td>
               </tr>)}</tbody>

@@ -111,10 +111,10 @@ export default function ApisDashboardPage() {
       {(marketplaceStatus === 'unavailable' || marketplaceStatus === 'degraded' || marketplaceStatus === 'stale') && <div className="mb-6 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900" role="status"><p>{marketplaceError ?? 'Some API data is temporarily unavailable.'}</p><button type="button" className="mt-2 font-semibold underline" onClick={() => { void retryMarketplaceData() }}>Retry API data</button></div>}
 
       <div className="mb-10 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Metric label="Total APIs" value={marketplaceStatus === 'unavailable' || marketplaceStatus === 'idle' || marketplaceStatus === 'loading' ? '—' : String(sellerListingCount)} detail="listed services" tone="blue" icon="apis" />
-        <Metric label="Active APIs" value={marketplaceStatus === 'unavailable' || marketplaceStatus === 'idle' || marketplaceStatus === 'loading' ? '—' : String(activeSellerListingCount)} detail="available to buyers" tone="green" icon="dashboard" />
-        <Metric label="Total Calls" value={sellerEarnings ? String(totalCalls) : '—'} detail="paid calls, all time" tone="purple" icon="earnings" />
-        <Metric label="Lifetime buyer payments" value={`$${sellerEarnings ? formatUsdc(sellerEarnings.total_earnings) : '—'}`} detail="all-time buyer payment total" tone="pink" icon="balance" />
+        <Metric label="Total APIs" value={marketplaceStatus === 'unavailable' || marketplaceStatus === 'idle' || marketplaceStatus === 'loading' ? '-' : String(sellerListingCount)} detail="listed services" tone="blue" icon="apis" />
+        <Metric label="Active APIs" value={marketplaceStatus === 'unavailable' || marketplaceStatus === 'idle' || marketplaceStatus === 'loading' ? '-' : String(activeSellerListingCount)} detail="available to buyers" tone="green" icon="dashboard" />
+        <Metric label="Total Calls" value={sellerEarnings ? String(totalCalls) : '-'} detail="paid calls, all time" tone="purple" icon="earnings" />
+        <Metric label="Lifetime buyer payments" value={`$${sellerEarnings ? formatUsdc(sellerEarnings.total_earnings) : '-'}`} detail="all-time buyer payment total" tone="pink" icon="balance" />
       </div>
 
       {loading || marketplaceStatus === 'loading' ? <p className="text-[#6B7280]" role="status">Loading API data…</p> : marketplaceStatus === 'unavailable' ? <p className="text-[#B54708]" role="alert">API data is unavailable. Retry to load your listings.</p> : (
@@ -144,9 +144,9 @@ export default function ApisDashboardPage() {
                     const payments = statistics ? statistics.total : earning?.total
                     const successRate = statistics ? statistics.successRate : sellCallGroups.find(group => group.api_id === api.id)?.successRate
                     return <tr key={api.id} className="border-b border-[#2775CA] last:border-0 hover:bg-[#F5F5F0]">
-                      <td className="px-6 py-4 font-medium text-[#0D0D0D]">{api.name}{api.request_contract_error && <span className="ml-2 rounded-full bg-[#FFF7ED] px-2 py-1 text-xs text-[#B54708]" title={api.request_contract_error}>Fix request contract</span>}</td><td className="px-6 py-4 text-[#6B7280]">{api.category}</td><td className="px-6 py-4 text-[#0D0D0D]">${api.price_per_call} USDC</td><td className="px-6 py-4 text-[#0D0D0D]">{calls ?? '—'}</td>
-                      <td className="px-6 py-4">{successRate != null ? <span className={`px-2 py-1 rounded-full text-xs font-medium ${successTone(successRate)}`}>{successRate}%</span> : <span className="text-[#6B7280]">—</span>}</td>
-                      <td className="px-6 py-4 font-medium text-[#00B050]">{payments != null ? `$${formatUsdc(payments)}` : '—'}</td>
+                      <td className="px-6 py-4 font-medium text-[#0D0D0D]">{api.name}{api.request_contract_error && <span className="ml-2 rounded-full bg-[#FFF7ED] px-2 py-1 text-xs text-[#B54708]" title={api.request_contract_error}>Fix request contract</span>}</td><td className="px-6 py-4 text-[#6B7280]">{api.category}</td><td className="px-6 py-4 text-[#0D0D0D]">${api.price_per_call} USDC</td><td className="px-6 py-4 text-[#0D0D0D]">{calls ?? '-'}</td>
+                      <td className="px-6 py-4">{successRate != null ? <span className={`px-2 py-1 rounded-full text-xs font-medium ${successTone(successRate)}`}>{successRate}%</span> : <span className="text-[#6B7280]">-</span>}</td>
+                      <td className="px-6 py-4 font-medium text-[#00B050]">{payments != null ? `$${formatUsdc(payments)}` : '-'}</td>
                       <td className="px-6 py-4"><span className={`rounded-full px-2 py-1 text-xs font-medium ${api.request_contract_error ? 'bg-[#FFF7ED] text-[#B54708]' : api.is_active ? 'bg-[#F0FDF4] text-[#16A34A]' : 'bg-[#FEF2F2] text-[#DC2626]'}`}>{api.request_contract_error ? 'Needs correction' : api.is_active ? 'Active' : 'Inactive'}</span></td>
                       <td className="px-6 py-4"><ApiRowActions
                         active={api.is_active}

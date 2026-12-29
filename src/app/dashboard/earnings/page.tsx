@@ -93,17 +93,17 @@ export default function EarningsDashboardPage() {
           <div className="mb-8 grid min-w-0 gap-5 lg:grid-cols-3">
             <section className={styles.card}>
               <p className="text-sm font-semibold text-[#198254]">Withdrawable Earnings</p>
-              <div className="break-words font-mono font-bold tabular-nums">{sellerEarnings ? formatUsdc(sellerEarnings.withdrawable_balance) : '—'} <span className="text-sm font-normal text-slate-500">USDC</span></div>
+              <div className="break-words font-mono font-bold tabular-nums">{sellerEarnings ? formatUsdc(sellerEarnings.withdrawable_balance) : '-'} <span className="text-sm font-normal text-slate-500">USDC</span></div>
               <p className="text-xs text-slate-500">Seller share available for withdrawal.</p>
             </section>
             <section className={styles.card}>
               <p className="text-sm font-semibold text-[#198254]">Lifetime buyer payments</p>
-              <div className="break-words font-mono font-bold tabular-nums">{sellerEarnings ? formatUsdc(sellerEarnings.total_earnings) : '—'} <span className="text-sm font-normal text-slate-500">USDC</span></div>
+              <div className="break-words font-mono font-bold tabular-nums">{sellerEarnings ? formatUsdc(sellerEarnings.total_earnings) : '-'} <span className="text-sm font-normal text-slate-500">USDC</span></div>
               <p className="text-xs text-slate-500">All-time buyer payments, including the buyer platform fee.</p>
             </section>
             <section className={styles.card}>
               <p className="text-sm font-semibold text-slate-600">Withdrawal deductions</p>
-              <div className="break-words font-mono font-bold tabular-nums">{sellerEarnings ? formatUsdc(sellerEarnings.in_flight_withdrawals) : '—'} <span className="text-sm font-normal text-slate-500">USDC</span></div>
+              <div className="break-words font-mono font-bold tabular-nums">{sellerEarnings ? formatUsdc(sellerEarnings.in_flight_withdrawals) : '-'} <span className="text-sm font-normal text-slate-500">USDC</span></div>
               <p className="text-xs text-slate-500">Requested amounts deducted or reserved by non-expired withdrawal records.</p>
             </section>
           </div>
@@ -198,9 +198,9 @@ export default function EarningsDashboardPage() {
                           <tr key={earning.api_id} className="border-b border-slate-100 last:border-0">
                             <th scope="row" className="break-words px-3 py-4 font-medium">{earning.api_name}</th>
                             <td className="px-3 py-4 text-right tabular-nums">{earning.calls}</td>
-                            <td className="whitespace-nowrap px-3 py-4 text-right font-mono tabular-nums">{listing ? listing.price_per_call : '—'}</td>
+                            <td className="whitespace-nowrap px-3 py-4 text-right font-mono tabular-nums">{listing ? listing.price_per_call : '-'}</td>
                             <td className="whitespace-nowrap px-3 py-4 text-right font-mono tabular-nums text-[#198254]">{formatUsdc(earning.total)}</td>
-                            <td className="px-3 py-4 text-right tabular-nums">{callGroup ? `${callGroup.successRate}%` : '—'}</td>
+                            <td className="px-3 py-4 text-right tabular-nums">{callGroup ? `${callGroup.successRate}%` : '-'}</td>
                           </tr>
                         )
                       })}
@@ -261,7 +261,7 @@ function WithdrawalHistory({ withdrawals, loading, error, showAll, setShowAll, o
                 </div>
                 <span className={`${styles.withdrawalStatus} ${styles[status.className]}`}>{status.label}</span>
                 <div className={styles.withdrawalTransaction}>
-                  {hash ? <><code title={hash}>{shortTransactionHash(hash)}</code><a href={`${arcMainnet.blockExplorers.default.url}/tx/${encodeURIComponent(hash)}`} target="_blank" rel="noopener noreferrer">View on Explorer</a></> : <span aria-label="No transaction hash">—</span>}
+                  {hash ? <><code title={hash}>{shortTransactionHash(hash)}</code><a href={`${arcMainnet.blockExplorers.default.url}/tx/${encodeURIComponent(hash)}`} target="_blank" rel="noopener noreferrer">View on Explorer</a></> : <span aria-label="No transaction hash">-</span>}
                   {(withdrawal.status === 'submission_unknown' || withdrawal.status === 'mint_unknown') &&
                     <button type="button" onClick={() => onCheck(withdrawal.id)}>Check status</button>}
                 </div>

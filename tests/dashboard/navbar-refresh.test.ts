@@ -43,7 +43,7 @@ test('NavBar no longer presents its legacy Gateway balance after successful or f
   for (let index = 0; index < 4; index++) await setImmediate()
 
   tree = render()
-  assert.doesNotMatch(textContent(tree), /\$\s*12\.5\s+USDC|\$\s*—\s+USDC|Mahshar Balance|Add USDC/)
+  assert.doesNotMatch(textContent(tree), /\$\s*12\.5\s+USDC|\$\s*-\s+USDC|Mahshar Balance|Add USDC/)
 })
 
 test('NavBar ignores wallet A response after switching to wallet B', async () => {

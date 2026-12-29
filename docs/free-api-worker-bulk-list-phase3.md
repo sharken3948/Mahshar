@@ -1,4 +1,4 @@
-# Free API Worker — Bulk List (Phase 3)
+# Free API Worker: Bulk List (Phase 3)
 
 Admin selects Ready to List candidates, chooses FREE or PAID (USDC per call), reviews the selection, and confirms once. The browser sends batches of five through the existing signed Seller session. No Worker run or discovery task calls publication.
 

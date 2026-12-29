@@ -1,4 +1,4 @@
-# Free API Worker Admin — Phase 1
+# Free API Worker Admin: Phase 1
 
 The existing `/admin/free-api-worker` page reads the Worker database through the authenticated Admin status route. It never reads local validation JSON at request time and never writes Marketplace products.
 
