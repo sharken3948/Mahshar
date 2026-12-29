@@ -314,7 +314,7 @@ function paidOn(network?: unknown) {
   return new NextRequest('https://mahshar.xyz/api/proxy', { method: 'POST', headers: { 'content-type': 'application/json', 'payment-signature': Buffer.from(JSON.stringify(signed)).toString('base64') }, body: JSON.stringify({ api_id: apiId, buyer_wallet: payer, method: 'POST', body: { input: true } }) })
 }
 test('a payment for a network that is not enabled is rejected before verification and settlement', async () => {
-  for (const network of ['eip155:8453', 'eip155:1', null]) {
+  for (const network of ['eip155:8453', 'eip155:137', 'eip155:1', null]) {
     reset()
     const response = await POST(paidOn(network))
     assert.equal(response.status, 402)
@@ -323,19 +323,30 @@ test('a payment for a network that is not enabled is rejected before verificatio
   reset(); assert.equal((await POST(paidOn('eip155:5042'))).status, 200)
   assert.equal([...state.store.rows.values()][0].binding.network, 'eip155:5042')
 })
-test('a Base payment settles on Base and is still recognized after Base is switched off', async () => {
-  reset(); state.configs.length = 0
+test('Polygon stays rejected while only Arc and Base are enabled', async () => {
+  reset()
   try {
     process.env.PAYMENT_NETWORKS = 'eip155:5042,eip155:8453'
-    const first = await POST(paidOn('eip155:8453'))
+    assert.equal((await POST(paidOn('eip155:137'))).status, 402)
+    assert.equal(state.verified, 0); assert.equal(state.settled, 0); assert.equal(state.store.rows.size, 0)
+  } finally { delete process.env.PAYMENT_NETWORKS }
+})
+for (const [name, network, asset] of [
+  ['Base', 'eip155:8453', '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913'],
+  ['Polygon', 'eip155:137', '0x3c499c542cef5e3811e1192ce70d8cc03d5c3359'],
+]) test(`a ${name} payment settles on ${name} and is still recognized after ${name} is switched off`, async () => {
+  reset(); state.configs.length = 0
+  try {
+    process.env.PAYMENT_NETWORKS = `eip155:5042,${network}`
+    const first = await POST(paidOn(network))
     assert.equal(first.status, 200)
-    assert.equal(JSON.parse(Buffer.from(first.headers.get('payment-response')!, 'base64').toString()).network, 'eip155:8453')
+    assert.equal(JSON.parse(Buffer.from(first.headers.get('payment-response')!, 'base64').toString()).network, network)
     const { binding } = [...state.store.rows.values()][0]
-    assert.equal(binding.network, 'eip155:8453'); assert.equal(binding.asset, '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913')
-    // A separate Circle client per network: Base must not reuse Arc's configuration.
+    assert.equal(binding.network, network); assert.equal(binding.asset, asset)
+    // A separate Circle client per network: it must not reuse Arc's configuration.
     assert.deepEqual(state.configs.map(c => c.arcPrivateMainnet), [false])
     delete process.env.PAYMENT_NETWORKS
-    const replay = await POST(paidOn('eip155:8453'))
+    const replay = await POST(paidOn(network))
     assert.equal(replay.status, 200)
     assert.equal(state.verified, 1); assert.equal(state.settled, 1); assert.equal(state.proxied, 1); assert.equal(state.store.rows.size, 1)
   } finally { delete process.env.PAYMENT_NETWORKS }

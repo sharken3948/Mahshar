@@ -1,6 +1,7 @@
 import 'server-only'
 
 import { arcMainnet } from '@/lib/chains'
+import { KNOWN_NETWORKS } from '@/lib/payment-networks'
 import { createServiceClient } from '@/lib/supabase/server'
 
 export const TRANSACTION_DEFAULT_LIMIT = 25
@@ -163,13 +164,18 @@ function referenceForPurchase(row: Row, attempt: Row | null) {
   return reference ?? undefined
 }
 
+/** Old rows without a network settled on Arc and keep their Arc explorer link. */
+function settledOutsideArc(attempt: Row | null): boolean {
+  return KNOWN_NETWORKS.some(network => network !== 'eip155:5042' && network === attempt?.network)
+}
+
 export function purchaseTransaction(row: Row, attempt: Row | null = null): TransactionRecord | null {
   const purchaseId = safeId(row.id)
   const occurredAt = safeTimestamp(row.created_at)
   const amountUsdc = safeDecimal(row.amount_usdc)
   if (!purchaseId || !occurredAt || amountUsdc === null) return null
   const listing = joinedRow(row.api_listings)
-  const transaction = attempt?.network === 'eip155:8453' ? undefined
+  const transaction = settledOutsideArc(attempt) ? undefined
     : arcTransaction(attempt?.transaction_id) ?? arcTransaction(row.tx_hash)
   const reference = referenceForPurchase(row, attempt)
   const httpStatus = Number(attempt?.delivery_http_status)
@@ -202,7 +208,7 @@ export function earningTransaction(row: Row, attempt: Row | null = null): Transa
   const seller = decimalMicros(sellerShareUsdc)!
   if (seller > gross) return null
   const listing = joinedRow(row.api_listings)
-  const transaction = attempt?.network === 'eip155:8453' ? undefined
+  const transaction = settledOutsideArc(attempt) ? undefined
     : arcTransaction(attempt?.transaction_id) ?? arcTransaction(row.tx_hash)
   const reference = referenceForPurchase(row, attempt)
   return {

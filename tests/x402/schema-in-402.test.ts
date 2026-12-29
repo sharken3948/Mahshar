@@ -124,6 +124,8 @@ test('the envelope route challenge is unchanged', async () => {
 
 // Header bytes recorded from main at 8cabdf1, before a second network existed.
 const ARC_ONLY_HEADERS_SHA256 = 'abe61639a1fc67d747f2beb2989400def8e7c2e0442a2e376a79a543d009d152'
+// Header bytes recorded from main at 1f95abc, before Polygon existed.
+const ARC_BASE_HEADERS_SHA256 = 'dd178615213379aefa4419a5cc4a637539f6f84dbc77e328a331c40aa1b1d238'
 function headers(resource = 'https://mahshar.xyz/api/proxy/x') {
   return [0.001, 0.1, 1.234567].flatMap(price => [undefined, bazaarExtension(get)]
     .map(extension => build402Response(price, resource, extension).headers.get('payment-required')!))
@@ -150,6 +152,53 @@ test('with Base enabled both networks are offered, Arc first, and the header sta
       assert.deepEqual({ ...rest, accepts: arcOnly.accepts }, arcOnly)
       assert.ok(rest.extensions.bazaar)
       assert.ok(response.headers.get('payment-required')!.length <= 8190)
+    }
+  } finally { delete process.env.PAYMENT_NETWORKS }
+})
+
+test('with Arc and Base enabled the 402 header is byte-identical to the release before Polygon', () => {
+  try {
+    for (const value of ['eip155:5042,eip155:8453', 'eip155:8453', 'eip155:8453,polygon']) {
+      process.env.PAYMENT_NETWORKS = value
+      assert.equal(createHash('sha256').update(headers().join('\n')).digest('hex'), ARC_BASE_HEADERS_SHA256, value)
+    }
+  } finally { delete process.env.PAYMENT_NETWORKS }
+})
+
+test('with Polygon enabled it is offered last, and only its network and USDC address differ', () => {
+  try {
+    const arcOnly = decode(build402Response(0.001, url, bazaarExtension(get)))
+    const base = { ...arcOnly.accepts[0], network: 'eip155:8453', asset: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913' }
+    const polygon = { ...arcOnly.accepts[0], network: 'eip155:137', asset: '0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359' }
+    for (const [value, accepts] of [
+      ['eip155:5042,eip155:8453,eip155:137', [arcOnly.accepts[0], base, polygon]],
+      ['eip155:137,eip155:8453', [arcOnly.accepts[0], base, polygon]],
+      ['eip155:137', [arcOnly.accepts[0], polygon]],
+    ] as const) {
+      process.env.PAYMENT_NETWORKS = value
+      assert.deepEqual(decode(build402Response(0.001, url, bazaarExtension(get))), { ...arcOnly, accepts }, value)
+    }
+  } finally { delete process.env.PAYMENT_NETWORKS }
+})
+
+test('the 402 header stays within the limit for one, two and three networks', () => {
+  const extension = bazaarExtension(get)
+  // Fits next to two networks but not three, so the schema is dropped and payment still works.
+  const nearLimit = bazaarExtension({ ...get, query_parameters: Array.from({ length: 8 }, (_, i) => ({ name: `p${i}`, description: 'x'.repeat(i ? 500 : 300) })) })
+  try {
+    for (const [value, count, bytes, keepsLargeSchema] of [
+      ['eip155:5042', 1, 2844, true],
+      ['eip155:5042,eip155:8453', 2, 3256, true],
+      ['eip155:5042,eip155:8453,eip155:137', 3, 3672, false],
+    ] as const) {
+      process.env.PAYMENT_NETWORKS = value
+      const response = build402Response(0.001, url, extension)
+      assert.ok(decode(response).extensions.bazaar)
+      assert.equal(response.headers.get('payment-required')!.length, bytes, value)
+      const large = build402Response(0.001, url, nearLimit)
+      assert.ok(large.headers.get('payment-required')!.length <= 8190, value)
+      assert.equal(decode(large).accepts.length, count)
+      assert.equal(Boolean(decode(large).extensions.bazaar), keepsLargeSchema, value)
     }
   } finally { delete process.env.PAYMENT_NETWORKS }
 })

@@ -160,8 +160,10 @@ test('agent discovery and AI matching list the networks PAYMENT_NETWORKS enables
   })
   const arc = entry(5042, 'Arc Mainnet', '0x3600000000000000000000000000000000000000')
   const base = entry(8453, 'Base', '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913')
+  const polygon = entry(137, 'Polygon PoS', '0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359')
   try {
-    for (const [value, networks] of [[undefined, [arc]], ['eip155:1', [arc]], ['eip155:5042,eip155:8453', [arc, base]]] as const) {
+    for (const [value, networks] of [[undefined, [arc]], ['eip155:1', [arc]], ['eip155:5042,eip155:8453', [arc, base]],
+      ['eip155:5042,eip155:8453,eip155:137', [arc, base, polygon]]] as const) {
       if (value === undefined) delete process.env.PAYMENT_NETWORKS
       else process.env.PAYMENT_NETWORKS = value
       const payload = await (await discover(new NextRequest('https://mahshar.xyz/api/agent/discover'))).json()

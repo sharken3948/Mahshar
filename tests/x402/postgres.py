@@ -30,18 +30,42 @@ with tempfile.TemporaryDirectory(prefix='mahshar-x402-test-') as root:
         sql(f"INSERT INTO purchases(buyer_wallet,api_id,amount_usdc,tx_hash) VALUES('{payer}','{api}',1,'historical-tx');")
         historical = sql("SELECT row_to_json(purchases) FROM purchases WHERE tx_hash='historical-tx';")
         sql(pathlib.Path('supabase/migrations/20260923000300_x402_settlement_durability.sql').read_text())
-        def binding(n):
+        def binding(n, network='eip155:5042'):
             return dict(fingerprint=f'{n:064x}', authorization_key=f'{n+100:064x}', proof_hash='a'*64, api_id=api,
-                        payer=payer,seller=seller,network='eip155:5042',asset=asset,pay_to=payto,nonce='0x'+f'{n:064x}',
+                        payer=payer,seller=seller,network=network,asset=asset,pay_to=payto,nonce='0x'+f'{n:064x}',
                         amount_atomic='1100',seller_atomic='900',platform_atomic='200',
                         authorization=dict(from_=payer),requirements={})
-        def prepare(n):
-            b=binding(n)
+        def prepare(n, network='eip155:5042'):
+            b=binding(n, network)
             b['authorization']={'from':payer,'to':payto,'value':'1100','nonce':b['nonce'],'validAfter':'1','validBefore':'9999999999'}
-            b['requirements']={'asset':asset,'payTo':payto,'network':'eip155:5042','amount':'1100'}
+            b['requirements']={'asset':asset,'payTo':payto,'network':network,'amount':'1100'}
             return sql("SET ROLE service_role; SELECT (public.x402_prepare('"+json.dumps(b)+"'::jsonb)).id;")
         a=prepare(1)
         assert prepare(1)==a
+        def rejected(n, network):
+            try: prepare(n, network)
+            except subprocess.CalledProcessError as error: return 'invalid settlement binding' in error.stderr
+            return False
+        # The repository migration allows Arc only. Replacing just its network list
+        # opens Base and Polygon, and putting the list back closes them again.
+        migration=pathlib.Path('supabase/migrations/20260923000300_x402_settlement_durability.sql').read_text()
+        prepare_sql=migration[migration.index('CREATE FUNCTION public.x402_prepare('):migration.index('CREATE FUNCTION public.x402_claim(')]
+        prepare_sql=prepare_sql.replace('CREATE FUNCTION','CREATE OR REPLACE FUNCTION',1)
+        arc_only="NOT IN ('eip155:5042')"
+        assert prepare_sql.count(arc_only)==1
+        others=[(101,'eip155:8453'),(102,'eip155:137')]
+        assert all(rejected(n,network) for n,network in others)
+        sql(prepare_sql.replace(arc_only,"NOT IN ('eip155:5042','eip155:8453','eip155:137')"))
+        assert prepare(1)==a
+        for n,network in others:
+            other=prepare(n,network)
+            assert other and prepare(n,network)==other
+        assert rejected(103,'eip155:1')
+        sql(prepare_sql)
+        assert all(rejected(n+10,network) for n,network in others) and prepare(1)==a
+        for role in ['anon','authenticated']:
+            assert sql(f"SELECT has_function_privilege('{role}','public.x402_prepare(jsonb)','EXECUTE');")=='f'
+        sql("DELETE FROM x402_settlement_attempts WHERE binding->>'network'<>'eip155:5042';")
         tokens=[str(uuid.uuid4()),str(uuid.uuid4())]
         def claim(token): return sql(f"SET ROLE service_role; SELECT (public.x402_claim('{a}','{token}')).id;")
         with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool: claims=list(pool.map(claim,tokens))

@@ -193,7 +193,7 @@ components:
       required: [scheme, network, asset, amount, payTo, maxTimeoutSeconds, extra]
       properties:
         scheme: { const: exact }
-        network: { enum: ['eip155:5042', 'eip155:8453'] }
+        network: { enum: ['eip155:5042', 'eip155:8453', 'eip155:137'] }
         asset: { type: string }
         amount: { type: string, pattern: '^[0-9]+$' }
         payTo: { type: string }

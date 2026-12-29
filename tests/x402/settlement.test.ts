@@ -197,23 +197,31 @@ test('pre-submission unexpected/storage/verification failures retain no-submissi
 })
 
 const baseRequirements = { ...requirements, network: 'eip155:8453', asset: '0x' + '44'.repeat(20) }
+const polygonRequirements = { ...requirements, network: 'eip155:137', asset: '0x' + '55'.repeat(20) }
 test('only the network named in the payment is verified; a missing name means Arc', async () => {
-  for (const [accepted, expected] of [[undefined, 'eip155:5042'], [{ network: 'eip155:5042' }, 'eip155:5042'], [{ network: 'eip155:8453' }, 'eip155:8453']] as const) {
+  for (const [accepted, expected] of [[undefined, 'eip155:5042'], [{ network: 'eip155:5042' }, 'eip155:5042'], [{ network: 'eip155:8453' }, 'eip155:8453'], [{ network: 'eip155:137' }, 'eip155:137']] as const) {
     const t = setup(); const verified: string[] = []
     t.facilitator.verify = async (_payment, r) => { verified.push(r.network); return { isValid: false } }
-    const result = await settleDurably({ ...t.input, payment: { ...t.input.payment, accepted }, candidates: [requirements, baseRequirements], enabledNetworks: ['eip155:5042', 'eip155:8453'] })
+    const result = await settleDurably({ ...t.input, payment: { ...t.input.payment, accepted }, candidates: [requirements, baseRequirements, polygonRequirements], enabledNetworks: ['eip155:5042', 'eip155:8453', 'eip155:137'] })
     assert.equal(result.error, 'verification_failed'); assert.deepEqual(verified, [expected])
     assert.equal(t.counts.settle, 0); assert.equal(t.store.rows.size, 0)
   }
 })
 test('a prepared but never submitted payment is not settled once its network is off', async () => {
-  const t = setup(); const claim = t.store.claim.bind(t.store)
-  t.facilitator.settle = async () => { t.counts.settle++; return { success: true, payer, network: 'eip155:8453', transaction: 'base-transaction' } }
-  const run = (enabledNetworks: string[]) => settleDurably({ ...t.input, payment: { ...t.input.payment, accepted: { network: 'eip155:8453' } }, candidates: [requirements, baseRequirements], enabledNetworks })
-  t.store.claim = async () => { throw new Error('DB unavailable') }
-  assert.equal((await run(['eip155:5042', 'eip155:8453'])).status, 503)
-  assert.equal([...t.store.rows.values()][0].state, 'PREPARED')
-  t.store.claim = claim
-  assert.equal((await run(['eip155:5042'])).error, 'verification_failed'); assert.equal(t.counts.settle, 0)
-  assert.equal((await run(['eip155:5042', 'eip155:8453'])).success, true); assert.equal(t.counts.settle, 1)
+  for (const network of ['eip155:8453', 'eip155:137']) {
+    const t = setup(); const claim = t.store.claim.bind(t.store)
+    t.facilitator.settle = async () => { t.counts.settle++; return { success: true, payer, network, transaction: 'other-network-transaction' } }
+    const run = (enabledNetworks: string[]) => settleDurably({ ...t.input, payment: { ...t.input.payment, accepted: { network } }, candidates: [requirements, baseRequirements, polygonRequirements], enabledNetworks })
+    t.store.claim = async () => { throw new Error('DB unavailable') }
+    assert.equal((await run(['eip155:5042', network])).status, 503)
+    assert.equal([...t.store.rows.values()][0].state, 'PREPARED')
+    t.store.claim = claim
+    assert.equal((await run(['eip155:5042'])).error, 'verification_failed'); assert.equal(t.counts.settle, 0)
+    assert.equal((await run(['eip155:5042', network])).success, true); assert.equal(t.counts.settle, 1)
+  }
+})
+test('the same authorization has a different payment identity on every network', () => {
+  const identities = [requirements, baseRequirements, polygonRequirements].map(r => paymentIdentity(payment, r))
+  assert.equal(new Set(identities.map(i => i.authorization_key)).size, 3)
+  assert.equal(new Set(identities.map(i => i.fingerprint)).size, 3)
 })

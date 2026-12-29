@@ -7,14 +7,14 @@ const viem = createRequire(import.meta.url)('viem')
 export const withdrawalState = globalThis.__mahsharWithdrawalState ??= {
   transferMode: 'success', transferCalls: 0, statusCalls: 0, mintCalls: 0,
   gasPriceFails: false, receiptStatus: 'success', transferId: null,
-  balances: { 26: '100.000000', 6: '0.000000' }, balanceReads: [], burnRequests: [],
+  balances: { 26: '100.000000', 6: '0.000000', 7: '0.000000' }, balanceReads: [], burnRequests: [],
 }
 export function resetWithdrawalState() {
   withdrawalState.transferMode = 'success'; withdrawalState.transferCalls = 0
   withdrawalState.statusCalls = 0; withdrawalState.mintCalls = 0
   withdrawalState.gasPriceFails = false; withdrawalState.receiptStatus = 'success'
   withdrawalState.transferId = null
-  withdrawalState.balances = { 26: '100.000000', 6: '0.000000' }
+  withdrawalState.balances = { 26: '100.000000', 6: '0.000000', 7: '0.000000' }
   withdrawalState.balanceReads = []; withdrawalState.burnRequests = []
 }
 

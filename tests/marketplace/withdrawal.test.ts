@@ -208,10 +208,10 @@ function assertBurnRequest(expected: { sourceDomain: number; sourceToken: string
   assert.deepEqual(state.tables.seller_withdrawals[0].burn_intent, burnIntent)
 }
 
-test('a payout the Arc balance covers burns on Arc exactly as before and never reads Base', async () => {
+test('a payout the Arc balance covers burns on Arc exactly as before and never reads Base or Polygon', async () => {
   for (const arc of ['100.000000', '0.999832']) {
     reset(); resetWithdrawalState(); fundSeller()
-    withdrawalState.balances = { 26: arc, 6: '100.000000' }
+    withdrawalState.balances = { 26: arc, 6: '100.000000', 7: '100.000000' }
     const response = await withdraw(request('/api/seller/withdraw', await withdrawalBody({ nonce: `arc-covers-${arc}` })))
     assert.equal(response.status, 200)
     assert.deepEqual(withdrawalState.balanceReads, [26])
@@ -219,8 +219,8 @@ test('a payout the Arc balance covers burns on Arc exactly as before and never r
   }
 })
 
-test('a payout Arc cannot cover burns on Base and still mints on Arc', async () => {
-  fundSeller(); withdrawalState.balances = { 26: '0.999831', 6: '1.049832' }
+test('a payout Arc cannot cover burns on Base without reading Polygon and still mints on Arc', async () => {
+  fundSeller(); withdrawalState.balances = { 26: '0.999831', 6: '1.049832', 7: '100.000000' }
   const response = await withdraw(request('/api/seller/withdraw', await withdrawalBody({ nonce: 'base-covers' })))
   assert.equal(response.status, 200)
   assert.equal((await response.json()).status, 'minted')
@@ -230,39 +230,61 @@ test('a payout Arc cannot cover burns on Base and still mints on Arc', async () 
   assert.equal(state.tables.seller_withdrawals[0].network_id, 'eip155:5042')
 })
 
-test('a payout neither network covers alone, including the Base fee reserve, sends nothing', async () => {
+test('a payout only Polygon covers burns on Polygon and still mints on Arc', async () => {
+  fundSeller(); withdrawalState.balances = { 26: '0.999831', 6: '1.049831', 7: '1.049832' }
+  const response = await withdraw(request('/api/seller/withdraw', await withdrawalBody({ nonce: 'polygon-covers' })))
+  assert.equal(response.status, 200)
+  assert.equal((await response.json()).status, 'minted')
+  assert.deepEqual(withdrawalState.balanceReads, [26, 6, 7])
+  assertBurnRequest({ sourceDomain: 7, sourceToken: bytes32('0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359'), maxFee: '50000' })
+  assert.equal(withdrawalState.mintCalls, 1)
+  assert.equal(state.tables.seller_withdrawals[0].network_id, 'eip155:5042')
+})
+
+test('a payout no network covers alone, including the Base and Polygon fee reserves, sends nothing', async () => {
   for (const [name, balances] of Object.entries({
-    'reserve-short': { 26: '0.000000', 6: '1.049831' },
-    'both-short': { 26: '0.600000', 6: '0.600000' },
+    'reserve-short': { 26: '0.000000', 6: '1.049831', 7: '1.049831' },
+    'all-short': { 26: '0.600000', 6: '0.600000', 7: '0.600000' },
   })) {
     reset(); resetWithdrawalState(); fundSeller(); withdrawalState.balances = balances
     const response = await withdraw(request('/api/seller/withdraw', await withdrawalBody({ nonce: name })))
     assert.equal(response.status, 409, name)
     assert.equal((await response.json()).error, unavailable)
     assert.equal(state.tables.seller_withdrawals[0].status, 'expired', name)
+    assert.deepEqual(withdrawalState.balanceReads, [26, 6, 7])
     assert.equal(withdrawalState.transferCalls, 0); assert.equal(withdrawalState.mintCalls, 0)
   }
 })
 
-test('an unreadable Base balance releases the reservation and sends nothing', async () => {
-  for (const [name, base] of [['http-error', null], ['invalid-value', 'unknown']] as const) {
-    reset(); resetWithdrawalState(); fundSeller(); withdrawalState.balances = { 26: '0.000000', 6: base }
-    const response = await withdraw(request('/api/seller/withdraw', await withdrawalBody({ nonce: `base-${name}` })))
+test('an unreadable Base or Polygon balance releases the reservation and sends nothing', async () => {
+  for (const [name, balances, reads] of [
+    ['base-http-error', { 26: '0.000000', 6: null, 7: '100.000000' }, [26, 6]],
+    ['base-invalid-value', { 26: '0.000000', 6: 'unknown', 7: '100.000000' }, [26, 6]],
+    ['polygon-http-error', { 26: '0.000000', 6: '0.000000', 7: null }, [26, 6, 7]],
+    ['polygon-invalid-value', { 26: '0.000000', 6: '0.000000', 7: 'unknown' }, [26, 6, 7]],
+  ] as const) {
+    reset(); resetWithdrawalState(); fundSeller(); withdrawalState.balances = balances
+    const response = await withdraw(request('/api/seller/withdraw', await withdrawalBody({ nonce: name })))
     assert.equal(response.status, 503, name)
+    assert.deepEqual(withdrawalState.balanceReads, reads, name)
     assert.equal(state.tables.seller_withdrawals[0].status, 'expired', name)
     assert.equal(withdrawalState.transferCalls, 0); assert.equal(withdrawalState.mintCalls, 0)
   }
 })
 
-test('a rejected or unclear request is never sent twice, from Base or from Arc', async () => {
-  for (const [source, balances] of [['base', { 26: '0.000000', 6: '100.000000' }], ['arc', { 26: '100.000000', 6: '100.000000' }]] as const) {
+test('a rejected or unclear request is never sent twice, from Arc, Base or Polygon', async () => {
+  for (const [source, domain, balances] of [
+    ['base', 6, { 26: '0.000000', 6: '100.000000', 7: '100.000000' }],
+    ['polygon', 7, { 26: '0.000000', 6: '0.000000', 7: '100.000000' }],
+    ['arc', 26, { 26: '100.000000', 6: '100.000000', 7: '100.000000' }],
+  ] as const) {
     for (const [mode, status] of [['rejected', 'expired'], ['timeout', 'submission_unknown'], ['500', 'submission_unknown']] as const) {
       reset(); resetWithdrawalState(); fundSeller(1); withdrawalState.balances = balances; withdrawalState.transferMode = mode
       const response = await withdraw(request('/api/seller/withdraw', await withdrawalBody({ nonce: `${source}-${mode}` })))
       assert.equal(response.status, 502, `${source} ${mode}`)
       assert.equal(state.tables.seller_withdrawals[0].status, status, `${source} ${mode}`)
       assert.equal(withdrawalState.transferCalls, 1); assert.equal(withdrawalState.mintCalls, 0)
-      assert.equal(withdrawalState.burnRequests[0].burnIntent.spec.sourceDomain, source === 'base' ? 6 : 26)
+      assert.equal(withdrawalState.burnRequests[0].burnIntent.spec.sourceDomain, domain)
       if (status === 'expired') continue
       const retry = await withdraw(request('/api/seller/withdraw', await withdrawalBody({ nonce: `${source}-${mode}-retry` })))
       assert.equal(retry.status, 400)
