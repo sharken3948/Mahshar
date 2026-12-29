@@ -30,4 +30,5 @@ test('Marketplace shows both balances, preflights Gateway funds, and confirms th
   assert.match(buyer, /Buyer platform fee/)
   assert.match(buyer, /Total payment/)
   assert.match(buyer, /\/dashboard\/wallet#deposit/)
+  assert.match(buyer, /<Link href="\/dashboard\/wallet\/bridge">Need USDC on Arc\? Bridge it from another chain, then deposit it to your Mahshar balance\.<\/Link>/)
 })
