@@ -230,6 +230,7 @@ export default function BridgeDashboardPage() {
           {result && circleBridge.resumable && <button type="button" className={styles.secondary} disabled={circleBridge.isLoading} onClick={() => { if (window.confirm(`Resume the existing ${result.amount} USDC transfer to ${address} on Arc Mainnet using Circle's saved result?`)) void circleBridge.retry().then(retried => { if (retried?.state === 'success') scheduleWalletRefresh({ kind: 'bridge', source: retried.source.chain.type === 'solana' ? 'solana' : 'evm' }) }) }}>Resume with Circle</button>}
           {result?.state === 'error' && !circleBridge.resumable && <button type="button" className={styles.textButton} onClick={circleBridge.reset}>New transfer</button>}
           {result?.state === 'success' && !journey.bridging && <button className={styles.textButton} onClick={circleBridge.reset}>New transfer</button>}
+          {circleBridge.canClearSubmission && <button type="button" className={styles.textButton} onClick={circleBridge.clearSavedSubmission}>Clear this saved submission</button>}
         </div>
         {result?.state === 'success' && <div className={styles.depositPanel} aria-label="Optional Mahshar deposit">
           <div><h3>Mahshar Deposit <span>Optional</span></h3><p>The bridge is complete. Move the measured Arc receipt into Mahshar Balance only if you choose.</p></div>

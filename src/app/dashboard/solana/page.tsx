@@ -145,6 +145,7 @@ export default function SolanaDashboardPage() {
             <div className={bridgeStyles.actions}>{links.map(link => <a key={link.step+link.hash} href={link.href} target="_blank" rel="noopener noreferrer">{link.label} · {link.step} ↗</a>)}
               {result && circleBridge.resumable && <button type="button" className={bridgeStyles.secondary} disabled={circleBridge.isLoading} onClick={() => { if (window.confirm(`Resume the existing ${result.amount} USDC Solana-to-Arc transfer with Circle?`)) void circleBridge.retry().then(retried => { if (retried?.state === 'success') scheduleWalletRefresh({ kind: 'bridge', source: 'solana' }) }) }}>Resume with Circle</button>}
               {result?.state === 'error' && !circleBridge.resumable && <button type="button" className={bridgeStyles.textButton} onClick={circleBridge.reset}>New transfer</button>}
+              {circleBridge.canClearSubmission && <button type="button" className={bridgeStyles.textButton} onClick={circleBridge.clearSavedSubmission}>Clear this saved submission</button>}
             </div>
             {circleBridge.pending && !result && <p className={bridgeStyles.warning}>A saved transfer from another source needs review before a new Solana-to-Arc transfer can begin.</p>}
             {circleBridge.technicalError && circleBridge.technicalError !== circleBridge.error && <details><summary>Technical details</summary><pre className={bridgeStyles.recorded}>{circleBridge.technicalError}</pre></details>}

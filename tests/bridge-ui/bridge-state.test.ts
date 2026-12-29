@@ -65,6 +65,56 @@ test('unknown saved submission stays protected without an idle progress error', 
   assert.deepEqual(progressStages(bridge.result, bridge.isLoading, bridge.stepLabel, bridge.error, bridge.liveSteps), ['pending','pending','pending','pending'])
 })
 
+function openSaved(value: unknown, confirm: () => boolean = () => true) {
+  reset(); localStorage.setItem(key, JSON.stringify(value))
+  render(); flushEffects()
+  Object.assign(globalThis, { window: { confirm } })
+  return render()
+}
+const unknownSubmission = { source: 'Base', amount: '1' }
+const activityKey = 'mahshar:bridge-activity:v1:' + state.owner.toLowerCase()
+
+test('clearing an unknown saved submission removes only its key and makes no Circle call', t => {
+  t.after(() => { Reflect.deleteProperty(globalThis, 'window'); localStorage.removeItem(activityKey) })
+  let asked = '', answer = false
+  let bridge = openSaved(unknownSubmission, ((text: string) => { asked = text; return answer }) as () => boolean)
+  localStorage.setItem(activityKey, '[{"id":"kept"}]')
+  assert.equal(bridge.canClearSubmission, true)
+  bridge.clearSavedSubmission()
+  assert.equal(asked, 'Check your source wallet transaction first. If the earlier transfer went through, starting a new one will move more USDC to your Arc wallet. Close other tabs that may still be transferring. Clear this saved submission?')
+  assert.ok(localStorage.getItem(key), 'declining keeps the submission')
+  answer = true
+  bridge.clearSavedSubmission()
+  bridge = render()
+  assert.equal(localStorage.getItem(key), null)
+  assert.equal(localStorage.getItem(activityKey), '[{"id":"kept"}]')
+  assert.deepEqual([bridge.pending, bridge.canClearSubmission, bridge.stepLabel], [false, false, 'Ready to bridge'])
+  assert.deepEqual([state.calls, state.switched], [[], []])
+})
+
+test('a saved SDK result is never cleared, even when it appears during confirmation', t => {
+  t.after(() => { Reflect.deleteProperty(globalThis, 'window') })
+  const saved = { result: failedResult(Base, [{ name: 'burn', state: 'error', txHash: '0x' + 'ab'.repeat(32) }]) }
+  let bridge = openSaved(saved)
+  assert.deepEqual([bridge.resumable, bridge.canClearSubmission], [true, false])
+  bridge.clearSavedSubmission()
+  assert.equal(localStorage.getItem(key), JSON.stringify(saved))
+  bridge = openSaved(unknownSubmission, () => { localStorage.setItem(key, JSON.stringify(saved)); return true })
+  bridge.clearSavedSubmission()
+  assert.equal(localStorage.getItem(key), JSON.stringify(saved))
+  assert.deepEqual(state.calls, [])
+})
+
+test('a running transfer cannot be cleared', async t => {
+  t.after(() => { Reflect.deleteProperty(globalThis, 'window') })
+  const bridge = openSaved({ failure: { terminal: true, message: 'User rejected the request' } })
+  const running = bridge.bridge('Base', '1')
+  localStorage.setItem(key, JSON.stringify(unknownSubmission))
+  render().clearSavedSubmission()
+  assert.equal(localStorage.getItem(key), JSON.stringify(unknownSubmission))
+  await running
+})
+
 test('a real failed bridge attempt remains visible as an error', async () => {
   reset()
   state.hardError = true

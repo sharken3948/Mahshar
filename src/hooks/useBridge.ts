@@ -15,6 +15,7 @@ import { chainSynchronizedProvider, isRawChainMismatch, switchWalletChainAndWait
 
 // UI state and SDK recovery data only. Circle owns all CCTP execution.
 const STORAGE = 'mahshar:circle-bridge:v1:'
+const CLEAR_SUBMISSION_WARNING = 'Check your source wallet transaction first. If the earlier transfer went through, starting a new one will move more USDC to your Arc wallet. Close other tabs that may still be transferring. Clear this saved submission?'
 export function useBridge() {
   const { address, connector } = useAccount()
   const { switchChainAsync } = useSwitchChain()
@@ -29,6 +30,7 @@ export function useBridge() {
   const [result, setResult] = useState<BridgeResult | null>(null)
   const [pending, setPending] = useState(false)
   const [resumable, setResumable] = useState(false)
+  const [unknownSubmission, setUnknownSubmission] = useState(false)
   const lastFailure = useRef<{ terminal: boolean; message: string } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [technicalError, setTechnicalError] = useState<string | null>(null)
@@ -68,7 +70,7 @@ export function useBridge() {
   }
 
   useEffect(() => {
-    setResult(null); setPending(false); setResumable(false); setError(null); setTechnicalError(null); setRecoveryNotice(null); setLiveSteps([]); setStepLabel('Ready to bridge'); publishChainTransition(null)
+    setResult(null); setPending(false); setResumable(false); setUnknownSubmission(false); setError(null); setTechnicalError(null); setRecoveryNotice(null); setLiveSteps([]); setStepLabel('Ready to bridge'); publishChainTransition(null)
     if (!key || !address) return
     try {
       const saved = localStorage.getItem(key)
@@ -91,6 +93,7 @@ export function useBridge() {
         setTechnicalError(isRawChainMismatch(parsed.failure.message) ? null : parsed.failure.message)
       } else {
         setPending(true)
+        setUnknownSubmission(true)
         setStepLabel('Saved submission needs review')
         setRecoveryNotice('A prior submission has no SDK result. Check your source wallet transaction before starting another transfer.')
       }
@@ -273,7 +276,20 @@ export function useBridge() {
 
   function reset() {
     if (busy.current || !key || pending) return
-    localStorage.removeItem(key); setPending(false); setResumable(false); setResult(null); setError(null); setTechnicalError(null); setRecoveryNotice(null); setLiveSteps([]); setStepLabel('Ready to bridge'); publishChainTransition(null)
+    clearSaved(key)
+  }
+  function clearSaved(savedKey: string) {
+    localStorage.removeItem(savedKey); setPending(false); setResumable(false); setUnknownSubmission(false); setResult(null); setError(null); setTechnicalError(null); setRecoveryNotice(null); setLiveSteps([]); setStepLabel('Ready to bridge'); publishChainTransition(null)
+  }
+  // Browser storage only. A saved SDK result or a running transfer always wins.
+  function clearSavedSubmission() {
+    const clearable = () => {
+      if (busy.current || !key) return false
+      try { return !JSON.parse(localStorage.getItem(key) ?? '{}').result } catch { return false }
+    }
+    // The confirmation can stay open while another tab saves a result, so read again after it.
+    if (!key || !clearable() || !window.confirm(CLEAR_SUBMISSION_WARNING) || !clearable()) return
+    clearSaved(key)
   }
   async function continueChainSwitch() {
     const transition = chainTransitionRef.current
@@ -294,7 +310,7 @@ export function useBridge() {
   return {
     bridge: (source: string, amount: string) => run(source, amount, false),
     retry: () => result ? run(result.source.chain.chain, result.amount, true) : Promise.resolve(),
-    reset, result, pending, resumable, isLoading, error, technicalError, recoveryNotice, stepLabel, catalog, estimate, liveSteps,
+    reset, clearSavedSubmission, canClearSubmission: unknownSubmission && !result && !isLoading, result, pending, resumable, isLoading, error, technicalError, recoveryNotice, stepLabel, catalog, estimate, liveSteps,
     lastFailure: () => lastFailure.current, chainTransition, continueChainSwitch, confirmWalletChain: providerForChain,
     adapterReady: (source: string) => Boolean(address && connector && (source !== BridgeChain.Solana || (solana.publicKey && solana.signTransaction))),
   }
