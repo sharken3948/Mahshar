@@ -155,7 +155,7 @@ export async function GET(request: NextRequest) {
       payment_recipient: paymentRecipient,
       contract_version: '2.2',
       openapi_url: `${publicOrigin}/api/openapi`,
-      prerequisite: 'Deposit USDC into Circle Gateway on the network you will pay with. A plain wallet balance is not accepted. Use the matching entry in `networks` for the payment domain. A Base deposit takes about 13 to 19 minutes to be credited. After that, payments from it are instant.',
+      prerequisite: 'Deposit USDC into Circle Gateway on the network you will pay with. A plain wallet balance is not accepted. Use the matching entry in `networks` for the payment domain. A Base deposit takes about 13 to 19 minutes to be credited. After that, payments from it are instant. Polygon deposits are usually credited within a minute.',
       payment_domain: {
         name: 'GatewayWalletBatched',
         version: '1',

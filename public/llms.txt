@@ -16,7 +16,7 @@ Each entry has its id, description, listed price, method, inputs and proxy_url.
 https://mahshar.xyz/api/proxy/{api_id}
 
 You pay the listed price plus a 10% platform fee.
-Deposit USDC in Circle Gateway first, on the network you will pay with. A plain wallet balance is not enough. A Base deposit takes about 13 to 19 minutes to be credited.
+Deposit USDC in Circle Gateway first, on the network you will pay with. A plain wallet balance is not enough. A Base deposit takes about 13 to 19 minutes to be credited. Polygon deposits are usually credited within a minute.
 
 1. Send the request without payment, using the listing's method and declared inputs.
 2. Read the 402 response. The PAYMENT-REQUIRED header is base64 JSON with the exact amount.

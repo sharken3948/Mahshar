@@ -105,7 +105,7 @@ When to use it: call Mahshar when you need live data or a tool and want to pay f
 1. Discover, free: GET ${ORIGIN}/api/agent/discover returns the catalog in pages. Each entry has a description, listed price, call statistics, HTTP method, accepted inputs and the proxy_url to call.
 2. Call, paid: use the entry's method on ${ORIGIN}/api/proxy/{api_id} and send only its declared inputs. You pay the listed price plus a 10% platform fee. For example, a 0.001 USDC listing costs 0.0011 USDC. The paid operation in this document is a concrete example; every other service works the same way with its own price and inputs.
 
-How to pay: send the request without payment first. You get a 402 with a base64 PAYMENT-REQUIRED header containing the exact amount for each network. Choose Arc, Base or Polygon, sign that payment and repeat the identical request with a Payment-Signature header. You need USDC deposited in Circle Gateway on the network you choose; a plain wallet balance is not enough. A Base deposit takes about 13 to 19 minutes to be credited.
+How to pay: send the request without payment first. You get a 402 with a base64 PAYMENT-REQUIRED header containing the exact amount for each network. Choose Arc, Base or Polygon, sign that payment and repeat the identical request with a Payment-Signature header. You need USDC deposited in Circle Gateway on the network you choose; a plain wallet balance is not enough. A Base deposit takes about 13 to 19 minutes to be credited. Polygon deposits are usually credited within a minute.
 
 What you get: a JSON object whose response field holds the API result, plus delivery details and a purchase_access_token for fetching the stored result again.
 
