@@ -70,8 +70,15 @@ function formatUnits(value) {
   return fraction ? `${whole}.${fraction}` : String(whole)
 }
 
+// One shared object: the hook refreshes whenever the connection identity changes.
+const solanaConnection = {
+  getGenesisHash: async () => '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d',
+  getParsedTokenAccountsByOwner: () => state.solanaReads.shift().promise,
+}
+function createContext(value) { return { Provider: null, value } }
+
 Module._load = function(id, parent, main) {
-  if (id === 'react') return { useCallback: (callback, dependencies) => memo(() => callback, dependencies), useEffect, useRef, useState }
+  if (id === 'react') return { createContext, useCallback: (callback, dependencies) => memo(() => callback, dependencies), useEffect, useRef, useState }
   if (id === 'wagmi') return { useAccount: () => ({ address: '0x' + '11'.repeat(20), isConnected: true }) }
   if (id === 'viem') return {
     createPublicClient: () => ({ readContract: () => state.evmReads.shift().promise }),
@@ -82,6 +89,7 @@ Module._load = function(id, parent, main) {
   }
   if (id === '@/lib/circle-bridge') return { discoverCircleRoutes: async () => ({ routes: state.evmChains.map(source => ({ source })) }) }
   if (id === '@circle-fin/bridge-kit') return { Solana: { usdcAddress: 'mint' } }
+  if (id === '@solana/wallet-adapter-react') return { useConnection: () => ({ connection: solanaConnection }) }
   if (id === '@solana/web3.js') return {
     Connection: class { getParsedTokenAccountsByOwner() { return state.solanaReads.shift().promise } },
     PublicKey: class {},
