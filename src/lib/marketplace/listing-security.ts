@@ -11,6 +11,11 @@ export function credentialProxyAllowed(listing: { encrypted_key: unknown; verifi
   return !listing.encrypted_key || Boolean(listing.verified_at)
 }
 
+// Stricter than the proxy rule above, so listings that are already active keep working.
+export function listingActivationAllowed(listing: { verified_at: unknown }) {
+  return Boolean(listing.verified_at)
+}
+
 const JSONB_CONFIGURATION_KEYS = new Set<string>(['request_schema', 'path_parameters', 'query_parameters'])
 const POSTGRES_ARRAY_CONFIGURATION_KEYS = new Set<string>(['expected_status_codes'])
 

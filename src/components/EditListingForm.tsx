@@ -321,8 +321,8 @@ export function EditListingForm({ listing, onClose, onListingChange }: {
     setNotice(null)
     try {
       const response = await marketplaceFetch(`/api/apis/${baseline.id}/verify`, { method: 'POST' })
-      const result = await response.json().catch(() => ({})) as { error?: string; already_verified?: boolean }
-      if (!response.ok) throw new Error(result.error ?? 'The endpoint could not be verified.')
+      const result = await response.json().catch(() => ({})) as { success?: boolean; error?: string; already_verified?: boolean }
+      if (!response.ok || result.success !== true) throw new Error(result.error ?? 'The endpoint could not be verified.')
       await reloadListing()
       setNotice(result.already_verified ? 'This stored configuration is already verified.' : 'This exact stored configuration is verified.')
     } catch (verifyError) {

@@ -11,6 +11,7 @@ import { isDeletedListing, notDeleted } from '@/lib/marketplace/listing-deletion
 import { PUBLIC_LISTING_COLUMNS, publicListing } from '@/lib/marketplace/public-listing';
 import { listingContractMetadata } from '@/lib/marketplace/listing-contract-metadata';
 import { SUPPORTED_LISTING_METHODS, validateListingRequestContract } from '@/lib/marketplace/request-contract';
+import { listingSizeError } from '@/lib/marketplace/listing-limits';
 import { enforceRateLimit } from '@/lib/rate-limit';
 import { readBoundedJson, RequestBodyError } from '@/lib/request-body';
 
@@ -165,6 +166,8 @@ export const POST = withWalletSession(async (request: NextRequest, authenticated
   if (!expectedResult.ok) return NextResponse.json({ error: expectedResult.error }, { status: 400 });
   const contractResult = listingContractMetadata(body, normalizedMethod);
   if (!contractResult.ok) return NextResponse.json({ error: contractResult.error }, { status: 400 });
+  const sizeError = listingSizeError({ name, description, category, endpoint_url, example_request, example_response, ...contractResult.patch });
+  if (sizeError) return NextResponse.json({ error: sizeError.error, field: sizeError.field }, { status: sizeError.status });
 
   const requestContract = validateListingRequestContract({
     endpoint_url, method: normalizedMethod, auth_type, auth_param_name,

@@ -13,6 +13,7 @@ import { GET as sellerStatistics } from '../../src/app/api/seller/statistics/[wa
 import { GET as earningsByApi } from '../../src/app/api/seller/earnings-by-api/route'
 import { GET as discover } from '../../src/app/api/agent/discover/route'
 import { GET as proxy } from '../../src/app/api/proxy/[api_id]/route'
+import { credentialProxyAllowed } from '../../src/lib/marketplace/listing-security'
 import { toPublicSeoListing } from '../../src/lib/seo/listing'
 import { createDiscoveryClient } from '../../src/lib/mcp/discovery-client'
 import { issuePurchaseAccess, PURCHASE_ACCESS_HEADER } from '../../src/lib/marketplace/purchase-access'
@@ -240,5 +241,51 @@ test('the migration only adds the column and nothing filters deleted listings ou
   for (const file of ['src/app/api/seller/earnings/route.ts', 'src/app/api/seller/earnings-by-api/route.ts', 'src/app/api/seller/calls/route.ts',
     'src/lib/dashboard-transactions.ts', 'src/lib/admin/purchases-data.ts', 'src/app/api/purchases/route.ts', 'src/app/api/calls/route.ts']) {
     assert.equal(readFileSync(file, 'utf8').includes('deleted_at'), false, file)
+  }
+})
+
+test('an already active public listing without verification still reaches the payment step', async () => {
+  addListing(sold, 'Weather'); row(sold)!.verified_at = null
+  const response = await proxy(new NextRequest(`${origin}/api/proxy/${sold}`), { params: Promise.resolve({ api_id: sold }) })
+  assert.notEqual(response.status, 409)
+  assert.equal(credentialProxyAllowed({ encrypted_key: null, verified_at: null }), true)
+})
+
+test('an oversized listing stays editable and refuses only changes that make it bigger', async () => {
+  const seed = (extra: object) => { reset(); addListing(sold, 'Weather'); Object.assign(row(sold)!, extra) }
+  for (const extra of [{ example_response: 'x'.repeat(200_000) }, { description: 'd'.repeat(12_000) }]) {
+    seed(extra)
+    for (const change of [{ price_per_call: 2 }, { name: 'A longer new name' }, { is_active: false }, { is_active: true }]) {
+      assert.equal((await patch(sold, change)).status, 200, JSON.stringify(change))
+    }
+    assert.equal((await remove(sold)).status, 200)
+  }
+
+  seed({ example_response: 'x'.repeat(20_000) })
+  assert.equal((await patch(sold, { example_response: 'x'.repeat(20_001) })).status, 400)
+  assert.equal((await patch(sold, { example_response: 'y'.repeat(20_000) })).status, 200)
+  assert.equal((await patch(sold, { example_response: 'x'.repeat(18_000) })).status, 200)
+  assert.equal((await patch(sold, { example_response: 'x'.repeat(16_000) })).status, 200)
+  const refused = await patch(sold, { example_response: 'x'.repeat(16_001) })
+  assert.equal(refused.status, 400)
+  assert.deepEqual(await refused.json(), { error: 'Example response is too long. The limit is 16,000 characters.', field: 'example_response' })
+  assert.equal(row(sold)!.example_response.length, 16_000)
+
+  // Within every field limit, but over the total.
+  const total = await patch(sold, { description: 'd'.repeat(9_440) })
+  assert.equal(total.status, 413)
+  assert.match((await total.json()).error, /^This listing is too large\. The total limit is 40,000 bytes\./)
+  const body = await patch(sold, { example_response: 'x'.repeat(64 * 1024) })
+  assert.equal(body.status, 413)
+  assert.deepEqual(await body.json(), { error: 'This update is too large. The limit is 64 KB.' })
+})
+
+test('the longest live descriptions remain editable', async () => {
+  for (const length of [9_440, 3_763]) {
+    reset(); addListing(sold, 'D&D 5e API')
+    Object.assign(row(sold)!, { description: 'd'.repeat(length), example_request: '{}', example_response: null })
+    assert.equal((await patch(sold, { price_per_call: 2, name: 'Renamed', description: 'e'.repeat(length) })).status, 200)
+    assert.equal((await patch(sold, { is_active: false })).status, 200)
+    assert.equal((await patch(sold, { is_active: true })).status, 200)
   }
 })

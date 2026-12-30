@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { beforeEach, test } from 'node:test'
 import { NextRequest } from 'next/server'
 import { POST } from '../../src/app/api/apis/route'
+import { LISTING_FIELD_LIMITS, listingDiscoveryBytes, MAX_LISTING_DISCOVERY_BYTES } from '../../src/lib/marketplace/listing-limits'
 import { enforceRateLimit, rateLimitIdentities } from '../../src/lib/rate-limit'
 import { alice, bob, origin, reset, sessionHeaders, state } from './fixtures'
 
@@ -92,7 +93,8 @@ test('normal public and credentialed creations preserve success shape and remain
 })
 
 test('a valid payload immediately below 64 KiB is accepted', async () => {
-  const response = await POST(rawRequest(bodyWithBytes(MAX_BODY_BYTES - 1)))
+  // Padded with JSON whitespace, because no single field may be this long.
+  const response = await POST(rawRequest(JSON.stringify(validBody).padEnd(MAX_BODY_BYTES - 1)))
   assert.equal(response.status, 201)
   assert.equal(state.tables.api_listings.length, 1)
 })
@@ -252,4 +254,35 @@ test('route ordering and scope remain bounded, fail-closed, and creation-specifi
   ]
   assert.equal(positions.every(position => position >= 0), true)
   assert.deepEqual([...positions].sort((a, b) => a - b), positions)
+})
+
+test('creation refuses each oversized field and an oversized total with readable text, and accepts the exact limits', async () => {
+  for (const [field, label, limit] of LISTING_FIELD_LIMITS) {
+    if (field === 'response_schema') continue
+    // Lengths are exact: the endpoint keeps a valid URL and the request example a valid JSON object.
+    const sized = (length: number) => field === 'endpoint_url' ? 'https://provider.example/'.padEnd(length, 'a')
+      : field === 'example_request' ? JSON.stringify({ a: 'x'.repeat(length - 8) }) : 'x'.repeat(length)
+    const body = { ...validBody, ...(field === 'example_request' && { method: 'POST' }) }
+    const refused = await POST(jsonRequest({ ...body, [field]: sized(limit + 1) }))
+    assert.equal(refused.status, 400, field)
+    assert.deepEqual(await refused.json(), { field,
+      error: `${label} is too long. The limit is ${limit.toLocaleString('en-US')} characters.` })
+    assert.equal(state.tables.api_listings.length, 0)
+    assert.equal((await POST(jsonRequest({ ...body, [field]: sized(limit) }))).status, 201, field)
+    reset()
+  }
+  const schema = (length: number) => ({ description: 'x'.repeat(length - 18) })
+  assert.equal(JSON.stringify(schema(8_000)).length, 8_000)
+  assert.equal((await POST(jsonRequest({ ...validBody, response_schema: schema(8_001) }))).status, 400)
+  assert.equal((await POST(jsonRequest({ ...validBody, response_schema: schema(8_000) }))).status, 201)
+  reset()
+
+  // Every field is within its own limit, only the total is not.
+  const total = { ...validBody, description: 'd'.repeat(6_100), example_response: 'x'.repeat(16_000) }
+  const free = MAX_LISTING_DISCOVERY_BYTES - listingDiscoveryBytes(total)
+  const refused = await POST(jsonRequest({ ...total, description: 'd'.repeat(6_100 + free + 1) }))
+  assert.equal(refused.status, 413)
+  assert.match((await refused.json()).error, /^This listing is too large\. The total limit is 40,000 bytes\. Shorten the examples/)
+  assert.equal(state.tables.api_listings.length, 0)
+  assert.equal((await POST(jsonRequest({ ...total, description: 'd'.repeat(6_100 + free) }))).status, 201)
 })

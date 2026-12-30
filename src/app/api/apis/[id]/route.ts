@@ -4,9 +4,11 @@ import { validateEndpointUrl } from '@/lib/url-validation'
 import { encryptKey } from '@/lib/crypto'
 import { withWalletSession, requireListingOwner, requireOperationAuthorizationForPayload } from '@/lib/marketplace/server'
 import { assertWalletClaim, OPERATION_AUTH_HEADER } from '@/lib/marketplace/operation-authorization'
-import { credentialProxyAllowed, SENSITIVE_CONFIGURATION, matchListingConfiguration, normalizeExpectedStatusCodes, expectedCodesEqual } from '@/lib/marketplace/listing-security'
+import { listingActivationAllowed, SENSITIVE_CONFIGURATION, matchListingConfiguration, normalizeExpectedStatusCodes, expectedCodesEqual } from '@/lib/marketplace/listing-security'
 import { listingContractMetadata } from '@/lib/marketplace/listing-contract-metadata'
 import { validateListingRequestContract } from '@/lib/marketplace/request-contract'
+import { listingSizeError, MAX_LISTING_PATCH_BODY_BYTES } from '@/lib/marketplace/listing-limits'
+import { readBoundedJson, RequestBodyError } from '@/lib/request-body'
 import { FOREIGN_KEY_VIOLATION, listingHistory, softDeleteAvailable } from '@/lib/marketplace/listing-deletion'
 import { workerListingInput } from '@/lib/free-api-worker/listing'
 
@@ -64,7 +66,14 @@ export const PATCH = withWalletSession(async (request: NextRequest, wallet: stri
   const { id } = await params
   const db = createServiceClient()
   const listing = await requireListingOwner(db, id, wallet)
-  const body = await request.json() as Record<string, unknown>
+  let body: Record<string, unknown>
+  try { body = await readBoundedJson<Record<string, unknown>>(request, MAX_LISTING_PATCH_BODY_BYTES) }
+  catch (error) {
+    if (error instanceof RequestBodyError && error.code === 'body_too_large') {
+      return NextResponse.json({ error: 'This update is too large. The limit is 64 KB.' }, { status: 413 })
+    }
+    throw error
+  }
   assertWalletClaim(body.seller_wallet, wallet)
   const patch: Record<string, unknown> = {}
   for (const key of ['name', 'category', 'description', 'endpoint_url', 'auth_type', 'auth_param_name', 'method', 'example_request', 'example_response']) {
@@ -117,6 +126,8 @@ export const PATCH = withWalletSession(async (request: NextRequest, wallet: stri
   if (!contractResult.ok) return NextResponse.json({ error: contractResult.error }, { status: 400 })
   Object.assign(patch, contractResult.patch)
   const updated = { ...listing, ...patch }
+  const sizeError = listingSizeError(updated, listing)
+  if (sizeError) return NextResponse.json({ error: sizeError.error, field: sizeError.field }, { status: sizeError.status })
   const contractFields = ['endpoint_url', 'method', 'auth_type', 'auth_param_name', 'example_request', 'body_required', 'request_schema',
     'dynamic_path_supported', 'path_parameters', 'query_parameters']
   const contractChanged = contractFields.some(key => patch[key] !== undefined && !sameConfiguration(patch[key], listing[key]))
@@ -145,7 +156,7 @@ export const PATCH = withWalletSession(async (request: NextRequest, wallet: stri
     patch.verified_at = null
     patch.is_active = false
   }
-  if (patch.is_active === true && !credentialProxyAllowed(updated)) {
+  if (patch.is_active === true && !listingActivationAllowed(updated)) {
     return NextResponse.json({ error: 'Verify the endpoint before activation' }, { status: 409 })
   }
   let update = matchListingConfiguration(db.from('api_listings').update(patch).eq('id', id).ilike('seller_wallet', wallet), listing)

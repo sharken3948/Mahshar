@@ -7,6 +7,8 @@ import { NextRequest } from 'next/server'
 import { GET as discover } from '../../src/app/api/agent/discover/route'
 import { POST as match } from '../../src/app/api/ai/match/route'
 import { GET as openapi } from '../../src/app/api/openapi/route'
+import { createDiscoveryClient } from '../../src/lib/mcp/discovery-client'
+import { listingDiscoveryBytes, MAX_LISTING_DISCOVERY_BYTES } from '../../src/lib/marketplace/listing-limits'
 import { reset, state } from './fixtures'
 
 test('agent discovery publishes listing methods and selects only compatible proxy routes', async () => {
@@ -180,4 +182,29 @@ test('agent discovery and AI matching list the networks PAYMENT_NETWORKS enables
       assert.deepEqual(matchedPayload.networks, networks, String(value))
     }
   } finally { delete process.env.PAYMENT_NETWORKS }
+})
+
+test('MCP still reads a page of 100 listings that are all at the discovery size limit', async () => {
+  const shapes = [
+    (size: number) => ({ method: 'GET', example_response: 'x'.repeat(size) }),
+    (size: number) => ({ method: 'GET', example_response: '"'.repeat(size) }),
+    (size: number) => ({ method: 'POST', example_request: JSON.stringify({ a: 'x'.repeat(size) }) }),
+    (size: number) => ({ method: 'DELETE', example_request: JSON.stringify({ a: 'x'.repeat(size) }) }),
+  ]
+  for (const shape of shapes) {
+    reset()
+    const listing = (size: number) => ({ name: 'Large', description: 'Large fixture', category: 'Data', price_per_call: 0.001,
+      payment_model: 'pay-per-call', auth_type: 'public', auth_param_name: null, endpoint_url: 'https://seller.example/data',
+      score: 9, verified_at: '2026-09-26T00:00:00Z', created_at: '2026-09-26T00:00:00Z', is_active: true, body_required: false,
+      dynamic_path_supported: false, path_parameters: null, query_parameters: null, request_schema: null, response_schema: null,
+      example_request: null, example_response: null, ...shape(size) })
+    let size = 0
+    for (let step = 16_384; step >= 1; step /= 2) if (listingDiscoveryBytes(listing(size + step)) <= MAX_LISTING_DISCOVERY_BYTES) size += step
+    assert.ok(listingDiscoveryBytes(listing(size + 1)) > MAX_LISTING_DISCOVERY_BYTES)
+    state.tables.api_listings.push(...Array.from({ length: 100 }, (_, index) => ({
+      ...listing(size), id: `00000000-0000-4000-8000-${String(index).padStart(12, '0')}` })))
+    const client = createDiscoveryClient({ origin: 'https://mahshar.xyz',
+      fetcher: (async (url: URL) => discover(new NextRequest(url))) as unknown as typeof fetch })
+    assert.equal((await client.page(100, 0)).apis.length, 100)
+  }
 })

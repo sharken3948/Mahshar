@@ -4,6 +4,7 @@ import { NextRequest } from 'next/server'
 import { privateKeyToAccount } from 'viem/accounts'
 import { encryptKey } from '../../src/lib/crypto'
 import { POST as verify } from '../../src/app/api/apis/[id]/verify/route'
+import { DELETE as remove, PATCH as edit } from '../../src/app/api/apis/[id]/route'
 import { alice, origin, reset, sessionHeaders, state } from './fixtures'
 import { resetVerificationState, verificationState } from './verification-contract-register.mjs'
 import { LISTING_VERIFICATION_TIMEOUT_MS } from '../../src/lib/marketplace/listing-verification-timeout'
@@ -134,4 +135,34 @@ test('one seller can verify 5 listings in a row', async () => {
     for (let n = 0; n < 5; n++) assert.equal((await call(`listing-${n}`, alice)).status, 200)
     assert.equal(outgoing(), 5)
   })
+})
+
+test('every activation needs verification, while switching off, editing and deleting never do', async () => {
+  const id = '00000000-0000-4000-8000-000000000001', wallet = alice.address.toLowerCase()
+  const send = (path: string, method: string, body: object = {}) => new NextRequest(origin + path, { method,
+    headers: { ...sessionHeaders(), 'content-type': 'application/json' }, body: JSON.stringify({ seller_wallet: wallet, ...body }) })
+  const context = { params: Promise.resolve({ id }) }
+  const patch = (body: object) => edit(send(`/api/apis/${id}`, 'PATCH', body), context)
+  for (const encrypted_key of [null, encryptKey('fixture-key')]) {
+    reset(); resetVerificationState()
+    const row: Record<string, unknown> = { id, seller_wallet: wallet, name: 'Weather', description: 'Weather data', category: 'Data',
+      endpoint_url: 'https://seller.example/data', method: 'GET', auth_type: encrypted_key ? 'apikey' : 'public', auth_param_name: null,
+      encrypted_key, price_per_call: 1, is_active: true, verified_at: null, example_request: '', example_response: '{}',
+      body_required: false, request_schema: null, response_schema: null, dynamic_path_supported: false,
+      path_parameters: null, query_parameters: null, expected_status_codes: null }
+    state.tables.api_listings.push(row)
+    assert.equal((await patch({ price_per_call: 2, name: 'New name', description: 'New text' })).status, 200)
+    assert.equal(row.is_active, true)
+    assert.equal((await patch({ is_active: false })).status, 200)
+    const refused = await patch({ is_active: true })
+    assert.equal(refused.status, 409)
+    assert.deepEqual(await refused.json(), { error: 'Verify the endpoint before activation' })
+    assert.equal(row.is_active, false)
+    assert.equal((await (await verify(send(`/api/apis/${id}/verify`, 'POST'), context)).json()).success, true)
+    assert.equal((await patch({ is_active: true })).status, 200)
+    assert.equal(row.is_active, true)
+    row.verified_at = null
+    assert.equal((await remove(send(`/api/apis/${id}`, 'DELETE'), context)).status, 200)
+    assert.equal(state.tables.api_listings.length, 0)
+  }
 })
