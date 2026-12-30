@@ -12,12 +12,18 @@ import { validateListingRequestContract } from '@/lib/marketplace/request-contra
 import { buildUpstreamAuthentication } from '@/lib/marketplace/upstream-auth'
 import { LISTING_VERIFICATION_TIMEOUT_MS } from '@/lib/marketplace/listing-verification-timeout'
 
+// Every verification calls the seller's endpoint, so one IP gets a total across all wallets and listings.
+const VERIFY_IP_TOTAL_LIMIT_PER_MINUTE = 20
+
 export const runtime = 'nodejs'
 
 export const POST = withWalletSession(async (
   request: NextRequest, wallet: string,
   { params }: { params: Promise<{ id: string }> },
 ) => {
+  const ipLimited = await enforceRateLimit({ request, scope: 'listing-verify-ip-total',
+    limit: VERIFY_IP_TOTAL_LIMIT_PER_MINUTE, windowSeconds: 60, failClosed: true })
+  if (ipLimited) return ipLimited
   const { id } = await params
   const limited = await enforceRateLimit({ request, scope: 'listing-verify', limit: 10, windowSeconds: 60,
     wallet, dimensions: [id], failClosed: true })

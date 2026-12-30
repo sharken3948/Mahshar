@@ -7,7 +7,8 @@ export const alice = privateKeyToAccount(`0x${'11'.repeat(32)}`)
 export const bob = privateKeyToAccount(`0x${'22'.repeat(32)}`)
 export const origin = 'https://mahshar.xyz'
 export const state = { tables: {} as Record<string, Record<string, any>[]>, upstream: 0, settled: 0,
-  rateLimitError: false, rateLimitAllowed: true, failApiCallInsert: false, failApiCallRead: false, pruneCalls: 0, pruneResult: 0,
+  rateLimitError: false, rateLimitAllowed: true,
+  rateLimiter: null as null | ((buckets: Array<{ key_hash: string; limit: number; window_seconds: number }>) => boolean), failApiCallInsert: false, failApiCallRead: false, pruneCalls: 0, pruneResult: 0,
   failListingInsert: false, deletedAtColumn: true, listingDeleteError: null as { code: string; message: string } | null,
   listingUpdateError: null as { code: string; message: string } | null, urlValidationCalls: 0, queryInSizes: [] as number[],
   dashboardRpcCalls: [] as string[], dashboardStatistics: null as Record<string, unknown> | null,
@@ -16,7 +17,7 @@ export const state = { tables: {} as Record<string, Record<string, any>[]>, upst
   authPruneCalls: 0, authPruneResult: { challenges: 0, sessions: 0 } }
 export function reset() {
   state.upstream = 0; state.settled = 0; state.urlValidationCalls = 0
-  state.rateLimitError = false; state.rateLimitAllowed = true
+  state.rateLimitError = false; state.rateLimitAllowed = true; state.rateLimiter = null
   state.failApiCallInsert = false; state.failApiCallRead = false; state.failListingInsert = false
   state.deletedAtColumn = true; state.listingDeleteError = null; state.listingUpdateError = null
   state.queryInSizes = []; state.dashboardRpcCalls = []; state.dashboardStatistics = null; state.dashboardCallGroups = null; state.dashboardEarningsByApi = null
@@ -159,6 +160,10 @@ class Query {
 }
 export function createServiceClient() {
   return { from: (name: string) => new Query(name), rpc: async (name: string, args: Record<string, any>) => {
+    if (state.rateLimiter && name.startsWith('mahshar_take_rate_limit')) {
+      const allowed = state.rateLimiter(args.p_buckets ?? [{ key_hash: args.p_key_hash, limit: args.p_limit, window_seconds: args.p_window_seconds }])
+      return { data: [{ allowed, remaining: 0, retry_after_seconds: allowed ? 0 : 60 }], error: null }
+    }
     if (name === 'mahshar_take_rate_limit') {
       if (state.rateLimitError) return { data: null, error: { message: 'limiter unavailable' } }
       return { data: [{ allowed: state.rateLimitAllowed, remaining: state.rateLimitAllowed ? Number(args.p_limit) - 1 : 0,
